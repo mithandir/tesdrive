@@ -30,6 +30,7 @@ export class WebCodecsEngine extends EventTarget {
     this.#info = info;
     this.#emit('state', 'loading');
     this.#mb ??= await import('/vendor/mediabunny.mjs');
+    if (this.#destroyed) return;
     const { Input, UrlSource, ALL_FORMATS, CanvasSink } = this.#mb;
     this.#input = new Input({ source: new UrlSource(info.videoUrl), formats: ALL_FORMATS });
     const track = await this.#input.getPrimaryVideoTrack();
@@ -113,6 +114,7 @@ export class WebCodecsEngine extends EventTarget {
   setPlaybackRate(rate) { this.#audio.playbackRate = rate; return true; }
 
   destroy() {
+    if (this.#destroyed) return;
     this.#destroyed = true;
     cancelAnimationFrame(this.#raf);
     this.#gen++;

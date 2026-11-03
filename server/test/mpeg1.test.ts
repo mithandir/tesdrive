@@ -112,3 +112,34 @@ it.skipIf(!ffmpeg)(
   },
   15000,
 );
+
+it("does not expose upstream URLs in ffmpeg error close reasons", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { default: websocket } = await import("@fastify/websocket");
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const { registerMpeg1 } = await import("../src/transcode/mpeg1.js");
+  const { ProviderRegistry } = await import("../src/providers/registry.js");
+  const { FixtureProvider } = await import("../src/providers/fixture/index.js");
+  const c = config();
+  const p = new FixtureProvider(c.fixturesDir);
+  p.upstream = async () => ({ url: "https://media.googlevideo.com/video?secret=credential", headers: {} });
+  const registry = new ProviderRegistry(); registry.add(p);
+  const app = Fastify();
+  await app.register(websocket);
+  registerMpeg1(app, c, registry, (() => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill() {} });
+    setTimeout(() => {
+      child.stderr.write("Error opening input https://media.googlevideo.com/video?secret=credential\n");
+      child.emit("close", 1);
+    }, 10);
+    return child;
+  }) as any);
+  await app.ready();
+  const ws = await app.injectWS("/ws/mpeg1?provider=fixture&id=demo");
+  try {
+    const result = await new Promise<{ code: number; reason: string }>((resolve) => ws.once("close", (code, reason) => resolve({ code, reason: reason.toString() })));
+    expect(result).toEqual({ code: 4500, reason: "Transcode failed" });
+    expect(activeTranscodes()).toBe(0);
+  } finally { ws.terminate(); await app.close(); }
+});

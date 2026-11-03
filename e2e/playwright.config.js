@@ -22,7 +22,7 @@ export default defineConfig({
       PUBLIC_URL: `http://localhost:${PORT}`,
       PORT: String(PORT),
       APP_PIN: '1234',
-      APP_SECRET: 'e2e'.repeat(11),
+      APP_SECRET: 'e2e'.repeat(16),
       DATA_DIR: dataDir,
       DEV_FIXTURES: '1',
     },

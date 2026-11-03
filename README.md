@@ -75,7 +75,7 @@ export DATA_DIR=/tmp/tes-drive-dev DEV_FIXTURES=1
 npm run dev
 ```
 
-`cd server && npm run build && npm test` runs TypeScript compilation and server unit/integration tests. Integration tests need permission to bind localhost. ffmpeg tests skip only if ffmpeg is unavailable; fixture generation requires ffmpeg. `cd e2e && npm install && npx playwright install chromium && npm test` runs the separately maintained browser suite. Fixtures are not included in the production image. Build production with `docker build -t tes-drive:test .` once `public/` exists.
+`cd server && npm run build && npm test` runs TypeScript compilation and server unit/integration tests. Integration tests need permission to bind localhost. ffmpeg tests skip only if ffmpeg is unavailable; fixture generation requires ffmpeg. `cd e2e && npm install && npx playwright install chromium && npm test` runs the separately maintained browser suite. Fixtures are not included in the production image. Build production with `docker build -t tes-drive:test .`. Podman users must build with `podman build --format docker -t tes-drive:latest .` to preserve the Dockerfile HEALTHCHECK; then start Compose without rebuilding the image.
 
 ## Scope
 

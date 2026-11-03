@@ -38,6 +38,15 @@ for (const engine of ['webcodecs', 'mpeg1']) {
     await expect.poll(() => canvasHasContent(page), { timeout: 20000 }).toBe(true);
     expect(await page.locator('video').count()).toBe(0);
 
+    // Pausing must release the fallback socket and allow playback to resume.
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    const pausedAt = await audioTime(page);
+    await page.waitForTimeout(250);
+    expect(await audioTime(page)).toBeCloseTo(pausedAt, 1);
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => audioTime(page), { timeout: 20000 }).toBeGreaterThan(pausedAt + 0.3);
+    await expect.poll(() => canvasHasContent(page)).toBe(true);
+
     // Seek with the on-screen controls.
     const before = await audioTime(page);
     await page.locator('.controls').evaluate((el) => el.classList.remove('hidden'));
@@ -56,4 +65,20 @@ test('wrong pin is rejected', async ({ page }) => {
 test('probe page renders', async ({ page }) => {
   await page.goto('/probe/');
   await expect(page.getByText(/VideoDecoder/)).toBeVisible();
+});
+
+test('WebCodecs teardown cancels a pending decoder import', async ({ page }) => {
+  await page.route('**/vendor/mediabunny.mjs', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export class Input { constructor() { throw new Error("Input created after teardown"); } } export class UrlSource {} export class CanvasSink {} export const ALL_FORMATS = [];',
+  }));
+  await page.goto('/probe/');
+  await page.evaluate(async () => {
+    const { WebCodecsEngine } = await import('/js/player/engine-webcodecs.js');
+    const engine = new WebCodecsEngine({ canvas: document.createElement('canvas'), audio: document.createElement('audio') });
+    const loading = engine.load({ videoUrl: '/unused' });
+    engine.destroy();
+    await loading;
+    engine.destroy();
+  });
 });

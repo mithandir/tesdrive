@@ -188,7 +188,7 @@ export function registerMpeg1(
             code === 0 ? 1000 : 4500,
             code === 0
               ? ""
-              : stderr.trim().split("\n").pop() || "Transcode failed",
+              : "Transcode failed",
           );
         });
       } catch {

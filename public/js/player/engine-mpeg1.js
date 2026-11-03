@@ -14,7 +14,7 @@ export function needsResync({ startedAt, videoTime, audioTime }) {
 }
 
 export class Mpeg1Engine extends EventTarget {
-  #canvas; #audio; #info; #player = null; #startedAt = 0; #driftTimer = 0; #reconnects = 0; #wantPlay = false;
+  #canvas; #audio; #info; #player = null; #startedAt = 0; #driftTimer = 0; #reconnects = 0; #wantPlay = false; #playRequest = 0;
 
   constructor({ canvas, audio }) {
     super();
@@ -30,6 +30,7 @@ export class Mpeg1Engine extends EventTarget {
 
   async load(info, { startAt = 0 } = {}) {
     this.#info = info;
+    this.#audio.playbackRate = 1;
     this.#audio.src = info.audioUrl;
     this.#audio.currentTime = startAt;
     this.#audio.onended = () => { this.#wantPlay = false; this.#stopVideo(); this.#emit('state', 'ended'); };
@@ -40,16 +41,19 @@ export class Mpeg1Engine extends EventTarget {
   }
 
   async play() {
+    const request = ++this.#playRequest;
     this.#wantPlay = true;
     this.#reconnects = 0;
     this.#emit('state', 'loading');
     this.#audio.pause();
     // Prime audio inside the user gesture so the later play() (after the first video frame) is allowed.
     try { await this.#audio.play(); this.#audio.pause(); } catch { /* may be blocked; retried on first frame */ }
+    if (!this.#wantPlay || request !== this.#playRequest) return;
     this.#startVideo(this.#audio.currentTime);
   }
 
   #startVideo(t) {
+    this.#audio.pause();
     this.#stopVideo();
     this.#startedAt = t;
     let first = true;
@@ -109,6 +113,7 @@ export class Mpeg1Engine extends EventTarget {
   }
 
   pause() {
+    this.#playRequest++;
     this.#wantPlay = false;
     this.#stopVideo();
     this.#audio.pause();
@@ -128,6 +133,7 @@ export class Mpeg1Engine extends EventTarget {
   setPlaybackRate() { return false; }
 
   destroy() {
+    this.#playRequest++;
     this.#wantPlay = false;
     this.#stopVideo();
     const a = this.#audio;
