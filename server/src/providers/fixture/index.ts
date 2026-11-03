@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Provider, PlaybackInfo } from "../types.js";
+import type { Provider, PlaybackInfo, ProgressEvent } from "../types.js";
 import { AppError } from "../../errors.js";
 const DEMO = {
   id: "demo",
@@ -9,27 +9,46 @@ const DEMO = {
   channelId: "fx",
   duration: 10,
 };
+const MULTI = {id:'multi',title:'Multi-track MKV',duration:12};
+const FOLDER = {id:'fx-folder',title:'Fixture folder',kind:'folder' as const};
 export class FixtureProvider implements Provider {
   id = "fixture";
   name = "Fixture";
+  progress: (ProgressEvent & {id:string})[] = [];
+  audioMode(id:string): 'proxy'|'transcode' { return id==='multi'?'transcode':'proxy'; }
+  async reportProgress(id:string, ev:ProgressEvent) { this.progress.push({id,...ev}); }
+  async subtitle(id:string,index:number) {
+    if(id!=='multi'||index!==3) throw new AppError('not_found','Unknown subtitle');
+    return {url:pathToFileURL(join(this.fixturesDir,'demo.vtt')).href,headers:{}};
+  }
   constructor(private fixturesDir: string) {}
   async status() {
     return { id: this.id, name: this.name, connected: true };
   }
   async feed() {
-    return { items: [DEMO] };
+    return { items: [DEMO, MULTI, FOLDER] };
   }
   async search() {
     return this.feed();
   }
-  async channel() {
+  async channel(id?:string) {
+    if(id===FOLDER.id) return {title:FOLDER.title,items:[MULTI]};
     return this.feed();
   }
   async subscriptions() {
     return { items: [{ id: "fx", title: "Fixtures" }] };
   }
-  async resolve(id: string): Promise<PlaybackInfo> {
+  async resolve(id: string, _q?:number, audio?:number): Promise<PlaybackInfo> {
     this.check(id);
+    if(id==='multi') return {
+      ...MULTI,provider:this.id,width:640,height:360,quality:360,qualities:[360],
+      videoUrl:'/api/p/fixture/media/multi/video',
+      audioUrl:'/api/p/fixture/media/multi/audio?track='+(audio===2?2:1),
+      audioTrack:audio===2?2:1,audioSeek:'restart',
+      audioTracks:[{index:1,label:'English',language:'eng',default:true},{index:2,label:'Deutsch',language:'ger'}],
+      subtitles:[{index:3,label:'English',language:'eng',url:'/api/p/fixture/subtitles/multi/3'}],
+      videoCodec:'avc1.4d401e',audioMime:'audio/mpeg'
+    };
     return {
       ...DEMO,
       provider: this.id,
@@ -44,7 +63,7 @@ export class FixtureProvider implements Provider {
     };
   }
   private check(id: string) {
-    if (id !== "demo") throw new AppError("not_found", "Unknown fixture");
+    if (id !== "demo" && id !== "multi") throw new AppError("not_found", "Unknown fixture");
   }
   async upstream(id: string, kind: "video" | "audio") {
     this.check(id);
@@ -52,7 +71,7 @@ export class FixtureProvider implements Provider {
       url: pathToFileURL(
         join(
           this.fixturesDir,
-          kind === "video" ? "demo-video.mp4" : "demo-audio.m4a",
+          id === "multi" ? "demo-multi.mkv" : kind === "video" ? "demo-video.mp4" : "demo-audio.m4a",
         ),
       ).href,
       headers: {},

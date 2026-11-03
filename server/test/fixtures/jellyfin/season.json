@@ -1,0 +1,8 @@
+{
+  "Id": "season",
+  "Name": "Season 1",
+  "IsFolder": true,
+  "Type": "Season",
+  "SeriesName": "Example Series",
+  "SeriesId": "series"
+}

@@ -1,0 +1,8 @@
+{
+  "Id": "collection",
+  "Name": "Movies",
+  "IsFolder": true,
+  "Type": "CollectionFolder",
+  "CollectionType": "movies",
+  "ChildCount": 4
+}

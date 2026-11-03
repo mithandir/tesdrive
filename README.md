@@ -18,6 +18,21 @@ Docker and Compose, an existing Traefik installation with TLS and an external Do
 
 Testing-mode OAuth grants may require periodic reconnection. Google login provides subscriptions and browsing; yt-dlp resolves the media separately and may also need cookies.
 
+## Jellyfin
+
+Jellyfin servers **10.9 or newer** are supported. In Settings, enter the server URL,
+username and password, then select Connect. The URL must be reachable from the
+tes-drive container: for example, `http://jellyfin:8096` on a shared Docker network.
+A LAN-only server is fine: media, images and subtitles are proxied through tes-drive,
+and the browser never receives the Jellyfin token or upstream URLs.
+
+Browse Home, Libraries, folders and search. H.264 media can decode in the car;
+unsupported codecs or containers use MPEG1 server transcoding, which costs CPU.
+Audio is transcoded to MP3 and supports track selection. Subtitles are text-only
+(WebVTT); image-based PGS subtitles are excluded. Playback progress syncs back to
+Jellyfin, and its resume position is available when reopening a video.
+Disconnect removes the encrypted credentials and attempts Jellyfin logout.
+
 ## Configuration
 
 Copy `.env.example` to `.env`, set the public hostname, choose a PIN/password, and generate an independent secret with `openssl rand -hex 32`.
@@ -61,7 +76,7 @@ Open the app, enter the PIN, then connect YouTube in Settings. You can connect f
 - If playback fails, use Settings to try the other engine. MPEG1 defaults to lower resolution and does not support playback speed changes.
 - `busy` means another fallback transcode is active; stop it before starting another or increase MAX_TRANSCODES if CPU capacity allows.
 - A yt-dlp bot/sign-in error may require a cookies.txt export from your own signed-in browser. Mount it read-only as shown in Compose and set `YTDLP_COOKIES=/data/cookies.txt`. Treat this file as a credential.
-- `not_connected` means YouTube must be connected again. Live/upcoming videos are unsupported.
+- `not_connected` means the selected provider must be connected again. Live/upcoming videos are unsupported.
 
 ## Development and tests
 
@@ -79,4 +94,4 @@ npm run dev
 
 ## Scope
 
-YouTube is the initial provider; the provider interface leaves room for Jellyfin later. Netflix and Disney+ are unsupported because of DRM. Live streams, captions, playlist management and multiple users are outside v1.
+YouTube and Jellyfin are supported. Netflix and Disney+ are unsupported because of DRM. Live streams, YouTube captions, playlist management and multiple users are outside v1.

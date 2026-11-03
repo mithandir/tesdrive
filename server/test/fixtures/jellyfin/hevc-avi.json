@@ -1,0 +1,59 @@
+{
+  "Id": "movie",
+  "Name": "Example Movie",
+  "Type": "Movie",
+  "MediaType": "Video",
+  "ProductionYear": 2024,
+  "RunTimeTicks": 120000000,
+  "BackdropImageTags": [
+    "backdrop"
+  ],
+  "UserData": {
+    "PlayedPercentage": 25,
+    "PlaybackPositionTicks": 50000000
+  },
+  "MediaSources": [
+    {
+      "Id": "source",
+      "Container": "avi",
+      "Size": 1000000,
+      "MediaStreams": [
+        {
+          "Type": "Video",
+          "Index": 0,
+          "Codec": "hevc",
+          "Profile": "Main",
+          "Level": 41,
+          "Width": 640,
+          "Height": 360
+        },
+        {
+          "Type": "Audio",
+          "Index": 1,
+          "DisplayTitle": "English",
+          "Language": "eng",
+          "IsDefault": true
+        },
+        {
+          "Type": "Audio",
+          "Index": 2,
+          "DisplayTitle": "Deutsch",
+          "Language": "ger"
+        },
+        {
+          "Type": "Subtitle",
+          "Index": 3,
+          "Codec": "subrip",
+          "IsTextSubtitleStream": true,
+          "Language": "eng"
+        },
+        {
+          "Type": "Subtitle",
+          "Index": 4,
+          "Codec": "pgssub",
+          "IsTextSubtitleStream": false
+        }
+      ]
+    }
+  ]
+}

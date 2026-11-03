@@ -19,6 +19,7 @@ import {
   YouTubeProvider,
   registerYouTubeRoutes,
 } from "./providers/youtube/index.js";
+import { JellyfinProvider, registerJellyfinRoutes } from "./providers/jellyfin/index.js";
 import { TokenStore } from "./store.js";
 import { registerMpeg1 } from "./transcode/mpeg1.js";
 const require = createRequire(import.meta.url);
@@ -64,9 +65,16 @@ export async function buildApp(
     new YtDlp(config.ytdlpBin, config.ytdlpCookies),
   );
   registry.add(youtube);
+  const jellyfin = new JellyfinProvider(new TokenStore(config.dataDir, config.secret), fetch, () => app.log.warn('Jellyfin home section unavailable'));
+  registry.add(jellyfin);
+  registerJellyfinRoutes(app, jellyfin);
   registerYouTubeRoutes(app, config, auth, () => youtube.clear());
-  if (config.devFixtures) registry.add(new FixtureProvider(config.fixturesDir));
-  registerProviders(app, registry);
+  if (config.devFixtures) {
+    const fixture = new FixtureProvider(config.fixturesDir);
+    registry.add(fixture);
+    app.get('/api/p/fixture/debug/progress',async()=>fixture.progress);
+  }
+  registerProviders(app, registry, config.ffmpegBin);
   registerMpeg1(app, config, registry);
   await app.register(staticFiles, {
     root: config.publicDir,

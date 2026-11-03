@@ -7,6 +7,8 @@ export interface MediaItem {
   duration?: number /*sec*/;
   publishedAt?: string /*ISO*/;
   live?: boolean;
+  kind?: 'video' | 'folder';
+  progress?: number;
 }
 export interface Channel {
   id: string;
@@ -16,9 +18,20 @@ export interface Channel {
 export interface Page<T> {
   items: T[];
   nextPageToken?: string;
+  title?: string;
 }
 
+export interface AudioTrack { index: number; label: string; language?: string; default?: boolean; }
+export interface SubtitleTrack extends AudioTrack { forced?: boolean; url: string; }
+export type Upstream = { url: string; headers: Record<string, string>; contentLength?: number };
+export type ProgressEvent = { event: 'start' | 'progress' | 'pause' | 'stop'; position: number };
 export interface PlaybackInfo {
+  audioSeek?: 'range' | 'restart';
+  audioTracks?: AudioTrack[];
+  audioTrack?: number;
+  subtitles?: SubtitleTrack[];
+  resumePosition?: number;
+  engineHint?: 'mpeg1';
   provider: string;
   id: string;
   title: string;
@@ -39,6 +52,8 @@ export interface ProviderStatus {
   id: string;
   name: string;
   connected: boolean;
+  account?: string;
+  loginForm?: boolean;
   connectUrl?: string;
   error?: string;
 }
@@ -51,7 +66,11 @@ export interface Provider {
   subscriptions(pageToken?: string): Promise<Page<Channel>>;
   channel(channelId: string, pageToken?: string): Promise<Page<MediaItem>>;
   search(q: string, pageToken?: string): Promise<Page<MediaItem>>;
-  resolve(id: string, quality?: number): Promise<PlaybackInfo>;
+  resolve(id: string, quality?: number, audioTrack?: number): Promise<PlaybackInfo>;
+  audioMode?: 'proxy' | 'transcode' | ((id: string) => 'proxy' | 'transcode');
+  image?(id: string, type: 'Primary' | 'Backdrop' | 'Thumb', width: number): Promise<Upstream>;
+  subtitle?(id: string, index: number): Promise<Upstream>;
+  reportProgress?(id: string, ev: ProgressEvent): Promise<void>;
   invalidate?(id: string): void;
   // Upstream URLs + headers for proxy/transcoder; never sent to the client.
   upstream(

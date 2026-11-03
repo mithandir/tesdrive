@@ -1,0 +1,13 @@
+{
+  "Id": "episode",
+  "Name": "Pilot",
+  "Type": "Episode",
+  "MediaType": "Video",
+  "ParentIndexNumber": 1,
+  "IndexNumber": 2,
+  "SeriesId": "series",
+  "SeriesName": "Example Series",
+  "ImageTags": {
+    "Primary": "tag"
+  }
+}

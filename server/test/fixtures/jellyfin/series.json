@@ -1,0 +1,10 @@
+{
+  "Id": "series",
+  "Name": "Example Series",
+  "IsFolder": true,
+  "Type": "Series",
+  "ProductionYear": 2024,
+  "BackdropImageTags": [
+    "tag"
+  ]
+}
