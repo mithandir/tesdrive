@@ -65,8 +65,9 @@ public/                     Static frontend, no build step (owner: client implem
   probe/index.html
   css/app.css
   js/                       ES modules (see Client)
-  vendor/jsmpeg.min.js      vendored
-  (mediabunny served from server at /vendor/mediabunny.mjs, from node_modules)
+  (vendor libs served by the server from server/node_modules:
+   /vendor/mediabunny.mjs  <- mediabunny/dist/bundles/mediabunny.min.mjs
+   /vendor/jsmpeg.min.js   <- @cycjimmy/jsmpeg-player/dist/jsmpeg-player.umd.min.js, global JSMpeg)
 e2e/                        Playwright smoke tests
 scripts/make-fixtures.sh    generates test media with ffmpeg
 Dockerfile, docker-compose.yml, .env.example, .dockerignore, README.md
