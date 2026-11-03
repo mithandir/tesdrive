@@ -6,6 +6,8 @@ COPY server/ ./
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
+# yt-dlp needs a JavaScript runtime to solve YouTube player challenges
+COPY --from=docker.io/denoland/deno:bin /deno /usr/local/bin/deno
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl python3 \
  && rm -rf /var/lib/apt/lists/* \
  && curl -fsSL -o /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
