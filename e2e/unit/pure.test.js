@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatDuration, relativeTime } from '../../public/js/format.js';
-import { parseHash } from '../../public/js/router.js';
+import { parseHash, browsePath } from '../../public/js/router.js';
 import { createStorage } from '../../public/js/storage.js';
 
 test('formatDuration', () => {
@@ -21,11 +21,33 @@ test('parseHash', () => {
   assert.deepEqual(parseHash(''), { name: 'feed', params: {}, query: {} });
   assert.deepEqual(parseHash('#/settings?yt=connected'), { name: 'settings', params: {}, query: { yt: 'connected' } });
 });
+test('parseHash scoped browse routes', () => {
+  assert.deepEqual(parseHash('#/jellyfin/feed'), { name: 'feed', params: { provider: 'jellyfin' }, query: {} });
+  assert.deepEqual(parseHash('#/youtube/subs'), { name: 'subs', params: { provider: 'youtube' }, query: {} });
+  assert.deepEqual(parseHash('#/jellyfin/channel/a%2Fb'), { name: 'channel', params: { provider: 'jellyfin', id: 'a/b' }, query: {} });
+  assert.deepEqual(parseHash('#/fixture/search?q=cats'), { name: 'search', params: { provider: 'fixture' }, query: { q: 'cats' } });
+  assert.deepEqual(parseHash('#/jellyfin/channel'), { name: 'feed', params: {}, query: {} });
+  assert.deepEqual(parseHash('#/jellyfin'), { name: 'feed', params: {}, query: {} });
+  assert.deepEqual(parseHash('#/jellyfin/bogus'), { name: 'feed', params: {}, query: {} });
+  // unscoped legacy routes carry no provider (main.js redirects them)
+  assert.deepEqual(parseHash('#/subs'), { name: 'subs', params: {}, query: {} });
+  // watch/history/settings are never provider-scoped
+  assert.deepEqual(parseHash('#/watch/jellyfin/abc'), { name: 'watch', params: { provider: 'jellyfin', id: 'abc' }, query: {} });
+  assert.deepEqual(parseHash('#/history'), { name: 'history', params: {}, query: {} });
+});
+test('browsePath', () => {
+  assert.equal(browsePath('jellyfin', 'feed'), '/jellyfin/feed');
+  assert.equal(browsePath('youtube', 'channel', { id: 'UC x' }), '/youtube/channel/UC%20x');
+  assert.equal(browsePath('youtube', 'search', { q: 'a b' }), '/youtube/search?q=a%20b');
+  assert.equal(browsePath('youtube', 'search'), '/youtube/search');
+});
 test('storage history and settings', () => {
   const mem = new Map();
   const s = createStorage({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) });
   assert.equal(s.getSettings().engine, 'auto');
   assert.equal(s.getSettings().quality, 720);
+  assert.equal(s.getSettings().provider, null);
+  assert.equal(s.getSettings().subtitleLang, null);
   s.saveSettings({ engine: 'mpeg1' });
   assert.equal(s.getSettings().engine, 'mpeg1');
   s.recordHistory({ provider: 'youtube', id: 'a', title: 'A' }, 42);
@@ -37,13 +59,24 @@ test('storage history and settings', () => {
   assert.equal(s.getHistory().length, 100);
 });
 
-import { chooseEngine } from '../../public/js/player/detect.js';
+import { chooseEngine, detectEngine } from '../../public/js/player/detect.js';
 import { syncDecision } from '../../public/js/player/engine-webcodecs.js';
 test('chooseEngine', () => {
   assert.equal(chooseEngine({ setting: 'auto', webcodecsSupported: true }), 'webcodecs');
   assert.equal(chooseEngine({ setting: 'auto', webcodecsSupported: false }), 'mpeg1');
   assert.equal(chooseEngine({ setting: 'mpeg1', webcodecsSupported: true }), 'mpeg1');
   assert.equal(chooseEngine({ setting: 'webcodecs', webcodecsSupported: false }), 'webcodecs');
+});
+test('chooseEngine honours engineHint only in auto', () => {
+  assert.equal(chooseEngine({ setting: 'auto', webcodecsSupported: true, engineHint: 'mpeg1' }), 'mpeg1');
+  assert.equal(chooseEngine({ setting: 'auto', webcodecsSupported: false, engineHint: 'mpeg1' }), 'mpeg1');
+  assert.equal(chooseEngine({ setting: 'webcodecs', webcodecsSupported: true, engineHint: 'mpeg1' }), 'webcodecs');
+  assert.equal(chooseEngine({ setting: 'auto', webcodecsSupported: true, engineHint: undefined }), 'webcodecs');
+});
+test('detectEngine skips the capability check for engineHint', async () => {
+  assert.equal(await detectEngine('auto', { engineHint: 'mpeg1', videoCodec: 'avc1.4d401f' }), 'mpeg1');
+  assert.equal(await detectEngine('mpeg1', {}), 'mpeg1');
+  assert.equal(await detectEngine('auto', { videoCodec: 'avc1.4d401f' }), 'mpeg1'); // no VideoDecoder in Node
 });
 test('syncDecision', () => {
   assert.equal(syncDecision({ frameTs: 10.0, audioTs: 10.02 }), 'draw');
@@ -63,4 +96,28 @@ test('buildWsUrl', () => {
 test('needsResync', () => {
   assert.equal(needsResync({ startedAt: 10, videoTime: 2, audioTime: 12.4 }), false);
   assert.equal(needsResync({ startedAt: 10, videoTime: 2, audioTime: 14 }), true);
+});
+
+import { currentProvider, switchProviders, providerName, tabLabels } from '../../public/js/provider.js';
+test('currentProvider', () => {
+  const yt = (connected) => ({ id: 'youtube', name: 'YouTube', connected });
+  const jf = (connected) => ({ id: 'jellyfin', name: 'Jellyfin', connected });
+  const fx = { id: 'fixture', name: 'Fixture', connected: true };
+  assert.equal(currentProvider([yt(true), jf(true)], 'jellyfin'), 'jellyfin');
+  assert.equal(currentProvider([yt(true), jf(false)], 'jellyfin'), 'youtube'); // preferred but not connected
+  assert.equal(currentProvider([yt(true), jf(true)], null), 'youtube');
+  assert.equal(currentProvider([yt(false), jf(true)], null), 'jellyfin');
+  assert.equal(currentProvider([yt(false), fx, jf(false)], null), 'fixture');
+  assert.equal(currentProvider([yt(false), jf(false)], null), 'youtube');
+  assert.equal(currentProvider([], null), 'youtube');
+});
+test('switchProviders / providerName / tabLabels', () => {
+  const list = [{ id: 'youtube', name: 'YouTube', connected: false }, { id: 'fixture', name: 'Fixture', connected: true }, { id: 'jellyfin', name: 'Jellyfin', connected: false }];
+  assert.deepEqual(switchProviders(list, 'fixture').map((p) => p.id), ['fixture']);
+  assert.deepEqual(switchProviders(list, 'youtube').map((p) => p.id), ['youtube', 'fixture']);
+  assert.equal(providerName(list, 'jellyfin'), 'Jellyfin');
+  assert.equal(providerName([], 'jellyfin'), 'Jellyfin');
+  assert.deepEqual(tabLabels('jellyfin'), ['Home', 'Libraries']);
+  assert.deepEqual(tabLabels('youtube'), ['Feed', 'Subscriptions']);
+  assert.deepEqual(tabLabels('fixture'), ['Feed', 'Subscriptions']);
 });

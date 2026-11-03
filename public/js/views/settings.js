@@ -13,6 +13,45 @@ export async function render(root, route, ctx) {
     : route.query.yt === 'error' ? h('div', { class: 'notice bad', role: 'alert' }, 'Connecting YouTube failed. Please try again.') : null;
 
   const providerPanel = h('section', { class: 'panel' });
+  const disconnect = { youtube: () => ctx.api.disconnectYouTube(), jellyfin: () => ctx.api.disconnectJellyfin() };
+
+  function loginForm() {
+    const field = (label, props) => {
+      const input = h('input', {
+        class: 'text-input', 'aria-label': label, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', ...props,
+      });
+      return { input, el: h('label', { class: 'field' }, h('span', null, label), input) };
+    };
+    const url = field('Server URL', { type: 'url', name: 'url', placeholder: 'http://jellyfin.local:8096', inputmode: 'url' });
+    const user = field('Username', { type: 'text', name: 'username' });
+    const pass = field('Password', { type: 'password', name: 'password' });
+    const error = h('div', { class: 'notice bad', role: 'alert', hidden: true });
+    const submit = h('button', { type: 'submit', class: 'btn primary big' }, 'Connect');
+    let busy = false;
+    return h('form', {
+      class: 'login-form',
+      onSubmit: async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        busy = true;
+        submit.disabled = true;
+        error.hidden = true;
+        try {
+          await ctx.api.jellyfinLogin({ url: url.input.value.trim(), username: user.input.value.trim(), password: pass.input.value });
+          providers = await ctx.api.providers();
+          drawProviders();
+        } catch (err) {
+          error.textContent = err.message;
+          error.hidden = false;
+          pass.input.value = '';
+        } finally {
+          busy = false;
+          submit.disabled = false;
+        }
+      },
+    }, url.el, user.el, pass.el, error, h('div', { class: 'btn-row' }, submit));
+  }
+
   function drawProviders() {
     clear(providerPanel);
     providerPanel.append(h('h2', null, 'Accounts'));
@@ -20,18 +59,20 @@ export async function render(root, route, ctx) {
       let action = null;
       if (!p.connected && p.connectUrl && !p.error) {
         action = h('a', { class: 'btn primary', href: p.connectUrl }, `Connect ${p.name}`);
-      } else if (p.connected && p.id === 'youtube') {
+      } else if (p.connected && disconnect[p.id]) {
         action = h('button', {
           type: 'button', class: 'btn danger',
           onClick: async () => {
-            try { await ctx.api.disconnectYouTube(); p.connected = false; drawProviders(); } catch (err) { ctx.showBanner(err.message); }
+            try { await disconnect[p.id](); providers = await ctx.api.providers(); drawProviders(); } catch (err) { ctx.showBanner(err.message); }
           },
         }, 'Disconnect');
       }
-      providerPanel.append(h('div', { class: 'setting-row' },
-        h('div', { class: 'setting-label' }, h('b', null, p.name), p.error ? h('span', null, p.error) : null),
+      const detail = p.error ?? (p.connected ? p.account : null);
+      providerPanel.append(h('div', { class: 'setting-row', 'data-provider': p.id },
+        h('div', { class: 'setting-label' }, h('b', null, p.name), detail ? h('span', null, detail) : null),
         h('span', { class: `pill ${p.connected ? 'ok' : 'bad'}` }, p.connected ? '✓ Connected' : 'Not connected'),
         action));
+      if (!p.connected && p.loginForm) providerPanel.append(loginForm());
     }
   }
   drawProviders();

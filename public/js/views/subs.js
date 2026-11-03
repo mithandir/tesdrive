@@ -1,12 +1,12 @@
 import { h } from '../dom.js';
 import { mountPagedGrid } from '../components/card-grid.js';
-import { pickProvider } from '../provider.js';
+import { tabLabels } from '../provider.js';
 
-export async function render(root, _route, ctx) {
-  root.append(h('h1', { class: 'view-title' }, 'Subscriptions'));
-  const provider = await pickProvider(ctx.api);
+export async function render(root, route, ctx) {
+  const provider = route.params.provider;
+  root.append(h('h1', { class: 'view-title' }, tabLabels(provider)[1]));
   return mountPagedGrid(root, {
     load: (token) => ctx.api.subscriptions(provider, token),
-    provider, ctx, kind: 'tiles', emptyText: 'No subscriptions.',
+    provider, ctx, kind: 'tiles', emptyText: provider === 'jellyfin' ? 'No libraries.' : 'No subscriptions.',
   });
 }

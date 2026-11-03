@@ -1,11 +1,12 @@
 import { detectEngine } from './detect.js';
 import { WebCodecsEngine } from './engine-webcodecs.js';
 import { Mpeg1Engine } from './engine-mpeg1.js';
+import { AudioClock } from './audio-clock.js';
 
 // Owns the <canvas> + <audio> pair (never a <video>) and the active engine.
 // Events: 'state' (detail: loading|playing|paused|buffering|ended|error), 'error' (detail: message), 'engine' (detail: name).
 export class Player extends EventTarget {
-  #container; #storage; #audio; #canvas = null; #engine = null; #info = null; #engineName = null; #opening = 0;
+  #container; #storage; #audio; #clock; #canvas = null; #engine = null; #info = null; #engineName = null; #opening = 0;
 
   constructor(container, { storage }) {
     super();
@@ -15,6 +16,7 @@ export class Player extends EventTarget {
     this.#audio.preload = 'auto';
     this.#audio.setAttribute('playsinline', '');
     this.#audio.hidden = true;
+    this.#clock = new AudioClock(this.#audio);
     container.append(this.#audio);
   }
 
@@ -73,7 +75,7 @@ export class Player extends EventTarget {
   async #start(name, info, startAt, ticket) {
     const canvas = this.#freshCanvas();
     const Engine = name === 'webcodecs' ? WebCodecsEngine : Mpeg1Engine;
-    const engine = new Engine({ canvas, audio: this.#audio });
+    const engine = new Engine({ canvas, clock: this.#clock });
     engine.addEventListener('state', (e) => { if (this.#engine === engine) this.#emit('state', e.detail); });
     engine.addEventListener('error', (e) => {
       if (this.#engine !== engine) return;

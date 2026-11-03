@@ -2,8 +2,10 @@ import { h, clear } from '../dom.js';
 import { icon } from '../components/icons.js';
 import { createPlayer } from '../player/player.js';
 import { createControls } from '../player/controls.js';
+import { SubtitleOverlay, pickDefaultSubtitle } from '../player/subtitles.js';
 
 const SAVE_EVERY_MS = 5000;
+const PROGRESS_EVERY_MS = 10000;
 
 function messageScreen(root, ctx, message, hint, withSettings = false) {
   root.append(h('div', { class: 'fullscreen-msg' },
@@ -29,7 +31,7 @@ export async function render(root, route, ctx) {
     if (err.code === 'unauthorized') return () => {};
     const text = {
       unsupported: ['This video can’t be played', err.message],
-      not_connected: ['YouTube is not connected', 'Connect your account in Settings.'],
+      not_connected: [`${ctx.providerName(provider)} is not connected`, 'Connect your account in Settings.'],
       not_found: ['Video not found', err.message],
     }[err.code] ?? ['Could not load video', err.message];
     messageScreen(watch, ctx, text[0], text[1], err.code === 'not_connected');
@@ -50,27 +52,35 @@ export async function render(root, route, ctx) {
   watch.append(stage, startOverlay);
 
   const player = createPlayer(stage, { storage: ctx.storage });
+  const subtitles = new SubtitleOverlay(watch, player);
   let currentInfo = info;
   let started = false;
   let state = 'loading';
   let saveTimer = 0;
+  let progressTimer = 0;
+  let sessionOpen = false; // a 'start' was reported and no 'stop' yet
   let wakeLock = null;
+
+  // Re-resolve (other quality / audio track) and reopen at the current position, keeping the play state.
+  async function reopenWith(quality, audioTrack) {
+    const t = player.currentTime;
+    const wasPlaying = !player.paused;
+    controls.setBusy(true);
+    try {
+      currentInfo = await ctx.api.resolve(provider, id, quality, audioTrack);
+      controls.setInfo(currentInfo);
+      await player.open(currentInfo, { startAt: t });
+      if (wasPlaying) await player.play();
+    } catch (err) {
+      controls.showError(err.message);
+    }
+  }
 
   const controls = createControls(watch, player, {
     onBack: () => { saveNow(); ctx.back(); },
-    onQuality: async (q) => {
-      const t = player.currentTime;
-      const wasPlaying = !player.paused;
-      controls.setBusy(true);
-      try {
-        currentInfo = await ctx.api.resolve(provider, id, q);
-        controls.setInfo(currentInfo);
-        await player.open(currentInfo, { startAt: t });
-        if (wasPlaying) await player.play();
-      } catch (err) {
-        controls.showError(err.message);
-      }
-    },
+    onQuality: (q) => reopenWith(q, currentInfo.audioTrack),
+    onAudioTrack: (index) => reopenWith(currentInfo.quality, index),
+    onSubtitle: (index) => chooseSubtitle(currentInfo.subtitles?.find((t) => t.index === index) ?? null, { save: true }),
     onRetry: async () => {
       controls.clearError();
       controls.setBusy(true);
@@ -86,6 +96,22 @@ export async function render(root, route, ctx) {
   });
   stage.addEventListener('click', () => { if (started) controls.toggleVisibility(); });
   controls.setInfo(info);
+
+  function chooseSubtitle(track, { save }) {
+    subtitles.setTrack(track);
+    controls.setSubtitle(track?.index ?? null);
+    if (save) ctx.storage.saveSettings({ subtitleLang: track?.language ?? null });
+  }
+  chooseSubtitle(pickDefaultSubtitle(info.subtitles, settings.subtitleLang), { save: false });
+
+  // Fire-and-forget progress sync (providers without reportProgress ignore it server-side).
+  function report(event) {
+    ctx.api.progress(provider, { id, position: Math.max(0, player.currentTime), event }).catch(() => {});
+  }
+  function stopProgress() {
+    clearInterval(progressTimer); progressTimer = 0;
+    if (sessionOpen) { sessionOpen = false; report('stop'); }
+  }
 
   const entry = () => ({
     provider, id, title: currentInfo.title, channelTitle: currentInfo.channelTitle,
@@ -108,24 +134,30 @@ export async function render(root, route, ctx) {
       controls.clearError();
       controls.setPlaying(true);
       if (!saveTimer) saveTimer = setInterval(saveNow, SAVE_EVERY_MS);
+      if (!sessionOpen) { sessionOpen = true; report('start'); }
+      if (!progressTimer) progressTimer = setInterval(() => report('progress'), PROGRESS_EVERY_MS);
       if (!wakeLock) holdWakeLock();
     } else if (state === 'paused') {
       controls.setPlaying(false);
       saveNow();
       clearInterval(saveTimer); saveTimer = 0;
+      clearInterval(progressTimer); progressTimer = 0;
+      if (sessionOpen) report('pause');
       releaseWakeLock();
     } else if (state === 'ended') {
       controls.setEnded();
       saveNow();
       clearInterval(saveTimer); saveTimer = 0;
+      stopProgress();
       releaseWakeLock();
     }
   });
   player.addEventListener('error', (e) => controls.showError(e.detail));
 
   // Resume position
+  const resumable = (t) => t > 10 && t < info.duration - 30;
   const saved = ctx.storage.getPosition(provider, id);
-  const startAt = saved > 10 && saved < info.duration - 30 ? saved : 0;
+  const startAt = resumable(info.resumePosition) ? info.resumePosition : (resumable(saved) ? saved : 0);
 
   const ready = player.open(info, { startAt }).then(() => {
     if (state === 'error') { startHint.textContent = 'Could not start this video.'; return; }
@@ -153,9 +185,11 @@ export async function render(root, route, ctx) {
   return () => {
     saveNow();
     clearInterval(saveTimer);
+    stopProgress();
     releaseWakeLock();
     document.removeEventListener('visibilitychange', onVisibility);
     controls.dispose();
+    subtitles.dispose();
     player.destroy();
   };
 }

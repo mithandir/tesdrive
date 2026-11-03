@@ -1,5 +1,5 @@
 // WebCodecs engine: mediabunny demuxes + decodes the proxied MP4 and frames are drawn to a
-// 2D canvas. The <audio> element is the master clock. Never creates a <video> element.
+// 2D canvas. The AudioClock (<audio> element) is the master clock. Never creates a <video> element.
 
 export function syncDecision({ frameTs, audioTs }) {
   const d = frameTs - audioTs;
@@ -10,19 +10,19 @@ export function syncDecision({ frameTs, audioTs }) {
 }
 
 export class WebCodecsEngine extends EventTarget {
-  #canvas; #ctx; #audio; #info; #mb; #input; #sink; #iter = null; #pending = null;
+  #canvas; #ctx; #clock; #info; #mb; #input; #sink; #iter = null; #pending = null;
   #gen = 0; #raf = 0; #pulling = false; #destroyed = false;
 
-  constructor({ canvas, audio }) {
+  constructor({ canvas, clock }) {
     super();
     this.#canvas = canvas;
     this.#ctx = canvas.getContext('2d');
-    this.#audio = audio;
+    this.#clock = clock;
   }
 
-  get currentTime() { return this.#audio.currentTime; }
-  get duration() { return this.#info?.duration ?? this.#audio.duration ?? 0; }
-  get paused() { return this.#audio.paused; }
+  get currentTime() { return this.#clock.time; }
+  get duration() { return this.#info?.duration ?? this.#clock.audio.duration ?? 0; }
+  get paused() { return this.#clock.paused; }
 
   #emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
@@ -40,8 +40,7 @@ export class WebCodecsEngine extends EventTarget {
     this.#canvas.height = track.displayHeight;
     this.#sink = new CanvasSink(track, { poolSize: 2, fit: 'contain' });
     this.#bindAudio();
-    this.#audio.src = info.audioUrl;
-    this.#audio.currentTime = startAt;
+    this.#clock.load(info, startAt);
     await this.#restartIterator(startAt);
     if (this.#destroyed) return;
     this.#loop();
@@ -49,7 +48,7 @@ export class WebCodecsEngine extends EventTarget {
   }
 
   #bindAudio() {
-    const a = this.#audio;
+    const a = this.#clock.audio;
     a.onwaiting = () => this.#emit('state', 'buffering');
     a.onplaying = () => this.#emit('state', 'playing');
     a.onpause = () => { if (!a.ended) this.#emit('state', 'paused'); };
@@ -94,24 +93,24 @@ export class WebCodecsEngine extends EventTarget {
         if (gen !== this.#gen || r.done) return;
         this.#pending = r.value;
       }
-      const decision = syncDecision({ frameTs: this.#pending.timestamp, audioTs: this.#audio.currentTime });
+      const decision = syncDecision({ frameTs: this.#pending.timestamp, audioTs: this.#clock.time });
       if (decision === 'wait') return;
-      if (decision === 'restart') { await this.#restartIterator(this.#audio.currentTime); return; }
+      if (decision === 'restart') { await this.#restartIterator(this.#clock.time); return; }
       if (decision === 'draw') { this.#draw(this.#pending); this.#pending = null; return; }
       this.#pending = null; // 'skip'
     }
   }
 
-  async play() { await this.#audio.play(); }
-  pause() { this.#audio.pause(); }
+  async play() { await this.#clock.play(); }
+  pause() { this.#clock.pause(); }
 
   async seek(sec) {
     const t = Math.max(0, Math.min(sec, this.duration || sec));
-    this.#audio.currentTime = t;
+    this.#clock.seek(t);
     await this.#restartIterator(t);
   }
 
-  setPlaybackRate(rate) { this.#audio.playbackRate = rate; return true; }
+  setPlaybackRate(rate) { this.#clock.playbackRate = rate; return true; }
 
   destroy() {
     if (this.#destroyed) return;
@@ -121,10 +120,8 @@ export class WebCodecsEngine extends EventTarget {
     this.#iter?.return?.().catch?.(() => {});
     this.#iter = null;
     try { this.#input?.dispose?.(); } catch { /* already disposed */ }
-    const a = this.#audio;
+    const a = this.#clock.audio;
     a.onwaiting = a.onplaying = a.onpause = a.onended = a.onerror = null;
-    a.pause();
-    a.removeAttribute('src');
-    a.load();
+    this.#clock.reset();
   }
 }

@@ -12,6 +12,6 @@ export function createBanner(slot) {
   };
 }
 
-export function notConnected(ctx) {
-  ctx.showBanner('YouTube is not connected', { actionLabel: 'Connect', href: '#/settings' });
+export function notConnected(ctx, provider) {
+  ctx.showBanner(`${ctx.providerName(provider)} is not connected`, { actionLabel: 'Connect', href: '#/settings' });
 }

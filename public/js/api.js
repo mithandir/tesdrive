@@ -53,6 +53,9 @@ export const api = {
   subscriptions: (p, pageToken) => request('GET', `/api/p/${enc(p)}/subscriptions`, { query: { pageToken } }),
   channel: (p, id, pageToken) => request('GET', `/api/p/${enc(p)}/channel/${enc(id)}`, { query: { pageToken } }),
   search: (p, q, pageToken) => request('GET', `/api/p/${enc(p)}/search`, { query: { q, pageToken } }),
-  resolve: (p, id, q) => request('GET', `/api/p/${enc(p)}/resolve/${enc(id)}`, { query: { q } }),
+  resolve: (p, id, q, audio) => request('GET', `/api/p/${enc(p)}/resolve/${enc(id)}`, { query: { q, audio } }),
+  progress: (p, body) => request('POST', `/api/p/${enc(p)}/progress`, { body }),
   disconnectYouTube: () => request('POST', '/api/youtube/disconnect'),
+  jellyfinLogin: (body) => request('POST', '/api/jellyfin/login', { body }),
+  disconnectJellyfin: () => request('POST', '/api/jellyfin/disconnect'),
 };

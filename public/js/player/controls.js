@@ -7,7 +7,7 @@ const HIDE_AFTER_MS = 4000;
 
 // Overlay controls for the player. `player` is a Player (see player.js).
 // Returns { el, setInfo, setPlaying, setBusy, showError, clearError, dispose }.
-export function createControls(root, player, { onBack, onQuality, onRetry, onSwitchEngine }) {
+export function createControls(root, player, { onBack, onQuality, onAudioTrack, onSubtitle, onRetry, onSwitchEngine }) {
   let info = null;
   let playing = false;
   let scrubbing = false;
@@ -48,6 +48,16 @@ export function createControls(root, player, { onBack, onQuality, onRetry, onSwi
     value: String(player.audio.volume),
     onInput: (e) => player.setVolume(Number(e.target.value)),
   });
+  const audioSel = h('select', {
+    class: 'ctl-select', 'aria-label': 'Audio track',
+    onChange: (e) => onAudioTrack?.(Number(e.target.value)),
+  });
+  const subtitleSel = h('select', {
+    class: 'ctl-select', 'aria-label': 'Subtitles',
+    onChange: (e) => onSubtitle?.(e.target.value === '' ? null : Number(e.target.value)),
+  });
+  const audioField = h('div', { class: 'ctl-field', hidden: true }, h('span', null, 'Audio'), audioSel);
+  const subtitleField = h('div', { class: 'ctl-field', hidden: true }, h('span', null, 'CC'), subtitleSel);
   const qualitySel = h('select', { class: 'ctl-select', 'aria-label': 'Quality', onChange: (e) => onQuality(Number(e.target.value)) });
   const speedSel = h('select', {
     class: 'ctl-select', 'aria-label': 'Speed',
@@ -62,7 +72,7 @@ export function createControls(root, player, { onBack, onQuality, onRetry, onSwi
     progress,
     h('div', { class: 'ctl-row' }, time, h('div', { class: 'ctl-spacer' }),
       h('div', { class: 'vol' }, h('span', { html: icon('volume', 30) }), volume),
-      qualitySel, speedSel, fsBtn));
+      audioField, subtitleField, qualitySel, speedSel, fsBtn));
 
   const controls = h('div', { class: 'controls', hidden: true }, top, center, bottom);
 
@@ -185,8 +195,19 @@ export function createControls(root, player, { onBack, onQuality, onRetry, onSwi
       title.textContent = i.title;
       qualitySel.replaceChildren(...i.qualities.map((q) => h('option', { value: q, selected: q === i.quality }, `${q}p`)));
       qualitySel.hidden = i.qualities.length < 2;
+      const audioTracks = i.audioTracks ?? [];
+      audioSel.replaceChildren(...audioTracks.map((t) => h('option', { value: t.index, selected: t.index === i.audioTrack }, t.label)));
+      audioField.hidden = audioTracks.length < 2;
+      const subs = i.subtitles ?? [];
+      const chosen = subtitleSel.value;
+      subtitleSel.replaceChildren(h('option', { value: '' }, 'Off'),
+        ...subs.map((t) => h('option', { value: t.index }, t.label)));
+      subtitleSel.value = subs.some((t) => String(t.index) === chosen) ? chosen : '';
+      subtitleField.hidden = !subs.length;
       if (player.engineName) onEngine({ detail: player.engineName });
     },
+    // Reflect the active subtitle track (index or null for Off) in the CC select.
+    setSubtitle(index) { subtitleSel.value = index == null ? '' : String(index); },
     setPlaying(p) {
       playing = p;
       if (p) ended = false;

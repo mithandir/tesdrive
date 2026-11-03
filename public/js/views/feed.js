@@ -1,10 +1,10 @@
 import { h } from '../dom.js';
 import { mountPagedGrid } from '../components/card-grid.js';
-import { pickProvider } from '../provider.js';
+import { feedTitle } from '../provider.js';
 
-export async function render(root, _route, ctx) {
-  root.append(h('h1', { class: 'view-title' }, 'Latest from your subscriptions'));
-  const provider = await pickProvider(ctx.api);
+export async function render(root, route, ctx) {
+  const provider = route.params.provider;
+  root.append(h('h1', { class: 'view-title' }, feedTitle(provider)));
   return mountPagedGrid(root, {
     load: (token) => ctx.api.feed(provider, token),
     provider, ctx, emptyText: 'No recent videos.',

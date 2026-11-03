@@ -1,5 +1,5 @@
 // MPEG1 fallback engine: server ffmpeg -> MPEG-TS over WebSocket -> JSMpeg (WebGL) -> canvas.
-// Video-only stream; the <audio> element plays the audio track and is the master clock.
+// Video-only stream; the AudioClock (<audio> element) plays the audio track and is the master clock.
 /* global JSMpeg */
 
 export function buildWsUrl(loc, info, start) {
@@ -14,15 +14,15 @@ export function needsResync({ startedAt, videoTime, audioTime }) {
 }
 
 export class Mpeg1Engine extends EventTarget {
-  #canvas; #audio; #info; #player = null; #startedAt = 0; #driftTimer = 0; #reconnects = 0; #wantPlay = false; #playRequest = 0;
+  #canvas; #clock; #info; #player = null; #startedAt = 0; #driftTimer = 0; #reconnects = 0; #wantPlay = false; #playRequest = 0;
 
-  constructor({ canvas, audio }) {
+  constructor({ canvas, clock }) {
     super();
     this.#canvas = canvas;
-    this.#audio = audio;
+    this.#clock = clock;
   }
 
-  get currentTime() { return this.#audio.currentTime; }
+  get currentTime() { return this.#clock.time; }
   get duration() { return this.#info?.duration ?? 0; }
   get paused() { return !this.#wantPlay; }
 
@@ -30,13 +30,13 @@ export class Mpeg1Engine extends EventTarget {
 
   async load(info, { startAt = 0 } = {}) {
     this.#info = info;
-    this.#audio.playbackRate = 1;
-    this.#audio.src = info.audioUrl;
-    this.#audio.currentTime = startAt;
-    this.#audio.onended = () => { this.#wantPlay = false; this.#stopVideo(); this.#emit('state', 'ended'); };
-    this.#audio.onerror = () => this.#emit('error', 'Audio failed to load');
-    this.#audio.onwaiting = () => { if (this.#wantPlay) this.#emit('state', 'buffering'); };
-    this.#audio.onplaying = () => this.#emit('state', 'playing');
+    const a = this.#clock.audio;
+    this.#clock.playbackRate = 1;
+    this.#clock.load(info, startAt);
+    a.onended = () => { this.#wantPlay = false; this.#stopVideo(); this.#emit('state', 'ended'); };
+    a.onerror = () => this.#emit('error', 'Audio failed to load');
+    a.onwaiting = () => { if (this.#wantPlay) this.#emit('state', 'buffering'); };
+    a.onplaying = () => this.#emit('state', 'playing');
     this.#emit('state', 'paused');
   }
 
@@ -45,15 +45,17 @@ export class Mpeg1Engine extends EventTarget {
     this.#wantPlay = true;
     this.#reconnects = 0;
     this.#emit('state', 'loading');
-    this.#audio.pause();
+    this.#clock.pause();
     // Prime audio inside the user gesture so the later play() (after the first video frame) is allowed.
-    try { await this.#audio.play(); this.#audio.pause(); } catch { /* may be blocked; retried on first frame */ }
+    try { await this.#clock.play(); this.#clock.pause(); } catch { /* may be blocked; retried on first frame */ }
     if (!this.#wantPlay || request !== this.#playRequest) return;
-    this.#startVideo(this.#audio.currentTime);
+    this.#startVideo(this.#clock.time);
   }
 
   #startVideo(t) {
-    this.#audio.pause();
+    this.#clock.pause();
+    // Position (and for restart-mode audio, re-open) the audio at t now so it is buffered when the first frame lands.
+    this.#clock.seek(t);
     this.#stopVideo();
     this.#startedAt = t;
     let first = true;
@@ -66,16 +68,15 @@ export class Mpeg1Engine extends EventTarget {
         if (!first) return;
         first = false;
         this.#reconnects = 0;
-        this.#audio.currentTime = t;
-        this.#audio.play().catch((e) => this.#emit('error', String(e?.message ?? e)));
+        this.#clock.play().catch((e) => this.#emit('error', String(e?.message ?? e)));
       },
     });
     this.#watchSocket(this.#player);
     clearInterval(this.#driftTimer);
     this.#driftTimer = setInterval(() => {
-      if (!this.#player || this.#audio.paused) return;
-      if (needsResync({ startedAt: this.#startedAt, videoTime: this.#player.currentTime ?? 0, audioTime: this.#audio.currentTime })) {
-        this.#startVideo(this.#audio.currentTime);
+      if (!this.#player || this.#clock.paused) return;
+      if (needsResync({ startedAt: this.#startedAt, videoTime: this.#player.currentTime ?? 0, audioTime: this.#clock.time })) {
+        this.#startVideo(this.#clock.time);
       }
     }, 5000);
   }
@@ -94,14 +95,14 @@ export class Mpeg1Engine extends EventTarget {
   #onSocketClose(ev) {
     if (!this.#wantPlay || ev.code === 1000) return;
     if (ev.code === 4429) { this.#fail('Server busy: another transcode is running'); return; }
-    if (this.#reconnects++ < 1) { this.#startVideo(this.#audio.currentTime); return; }
+    if (this.#reconnects++ < 1) { this.#startVideo(this.#clock.time); return; }
     this.#fail(ev.reason || 'Video stream disconnected');
   }
 
   #fail(message) {
     this.#wantPlay = false;
     this.#stopVideo();
-    this.#audio.pause();
+    this.#clock.pause();
     this.#emit('error', message);
   }
 
@@ -116,17 +117,17 @@ export class Mpeg1Engine extends EventTarget {
     this.#playRequest++;
     this.#wantPlay = false;
     this.#stopVideo();
-    this.#audio.pause();
+    this.#clock.pause();
     this.#emit('state', 'paused');
   }
 
   async seek(sec) {
     const t = Math.max(0, Math.min(sec, this.duration || sec));
-    this.#audio.currentTime = t;
     if (this.#wantPlay) {
-      this.#audio.pause();
       this.#emit('state', 'loading');
       this.#startVideo(t);
+    } else {
+      this.#clock.seek(t);
     }
   }
 
@@ -136,10 +137,8 @@ export class Mpeg1Engine extends EventTarget {
     this.#playRequest++;
     this.#wantPlay = false;
     this.#stopVideo();
-    const a = this.#audio;
+    const a = this.#clock.audio;
     a.onended = a.onerror = a.onwaiting = a.onplaying = null;
-    a.pause();
-    a.removeAttribute('src');
-    a.load();
+    this.#clock.reset();
   }
 }

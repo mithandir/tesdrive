@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { storage } from './storage.js';
-import { startRouter, navigate } from './router.js';
+import { startRouter, navigate, browsePath } from './router.js';
+import { currentProvider, providerName } from './provider.js';
 import { h, clear } from './dom.js';
 import { createTopbar } from './components/topbar.js';
 import { createBanner } from './components/banner.js';
@@ -17,6 +18,10 @@ const VIEWS = {
   watch: () => import('./views/watch.js'),
 };
 
+// Browse routes that must carry a provider in the URL (see router.js).
+const SCOPED = new Set(['feed', 'subs', 'channel', 'search']);
+
+let providerList = [];
 let stopRouter = null;
 let cleanup = null;
 let navToken = 0;
@@ -40,7 +45,7 @@ function showApp() {
   teardown();
   routeCount = 0;
   clear(app);
-  const topbar = createTopbar({ navigate });
+  const topbar = createTopbar({ navigate, storage });
   const bannerSlot = h('div');
   const viewRoot = h('div', { class: 'view' });
   const content = h('main', { class: 'content', id: 'content' }, bannerSlot, viewRoot);
@@ -50,18 +55,33 @@ function showApp() {
     api, storage, navigate,
     showBanner: banner.show,
     onLoggedOut: showPin,
+    providerName: (id) => providerName(providerList, id),
     // Back within the app; falls back to the feed when the page was opened directly on a deep link.
-    back: () => { if (routeCount > 1) history.back(); else navigate('/feed'); },
+    back: () => {
+      if (routeCount > 1) history.back();
+      else navigate(browsePath(currentProvider(providerList, storage.getSettings().provider), 'feed'));
+    },
   };
 
   stopRouter = startRouter(async (route) => {
     const token = ++navToken;
-    routeCount++;
     try { cleanup?.(); } catch { /* ignore */ }
     cleanup = null;
     banner.clear();
     clear(viewRoot);
     const watching = route.name === 'watch';
+    if (!watching) {
+      try { providerList = await api.providers(); } catch { /* keep the last known list */ }
+      if (token !== navToken) return;
+    }
+    const current = currentProvider(providerList, storage.getSettings().provider);
+    if (SCOPED.has(route.name) && !route.params.provider) {
+      // Legacy unscoped URL (#/feed): send it to the current provider.
+      location.replace(`#${browsePath(current, route.name, { id: route.params.id, q: route.query.q })}`);
+      return;
+    }
+    routeCount++;
+    if (!watching) topbar.setProviders(providerList, route.params.provider ?? current);
     topbar.el.hidden = watching;
     content.classList.toggle('watching', watching);
     content.scrollTop = 0;
