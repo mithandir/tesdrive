@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+data
+.env
+.git
+e2e
+docs
+server/test/fixtures/media
+test-results
+playwright-report
+**/cookies.txt

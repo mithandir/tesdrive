@@ -1,0 +1,176 @@
+import { it, expect, vi } from "vitest";
+import { GoogleAuth, buildAuthUrl } from "../src/providers/youtube/oauth.js";
+import { YouTubeApi, parseIsoDuration } from "../src/providers/youtube/api.js";
+import { YouTubeProvider } from "../src/providers/youtube/index.js";
+import { TokenStore } from "../src/store.js";
+import { config } from "./helpers.js";
+import { buildApp } from "../src/index.js";
+import info from "./fixtures/ytdlp-video.json";
+const google = {
+  clientId: "id",
+  clientSecret: "secret",
+  redirectUri: "http://localhost/api/youtube/oauth/callback",
+};
+const json = (x: unknown, status = 200) =>
+  new Response(JSON.stringify(x), { status });
+it("OAuth URL, exchange, cache, refresh and invalid grant", async () => {
+  const c = config();
+  const store = new TokenStore(c.dataDir, c.secret);
+  const fetcher = vi.fn(async () =>
+    json({
+      access_token: "access",
+      refresh_token: "refresh",
+      expires_in: 3600,
+    }),
+  );
+  const auth = new GoogleAuth(google, store, fetcher);
+  const u = new URL(buildAuthUrl(google, "state"));
+  expect(u.searchParams.get("scope")).toBe(
+    "https://www.googleapis.com/auth/youtube.readonly",
+  );
+  expect(u.searchParams.get("access_type")).toBe("offline");
+  expect(u.searchParams.get("prompt")).toBe("consent");
+  expect(u.searchParams.get("state")).toBe("state");
+  await expect(auth.getAccessToken()).rejects.toMatchObject({
+    code: "not_connected",
+  });
+  await auth.exchangeCode("code");
+  expect(await store.get("youtube")).toEqual({ refreshToken: "refresh" });
+  expect(await auth.getAccessToken()).toBe("access");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await auth.getAccessToken(true);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  fetcher.mockImplementation(async () => json({ error: "invalid_grant" }, 400));
+  await expect(auth.getAccessToken(true)).rejects.toMatchObject({
+    code: "not_connected",
+  });
+  expect(await store.get("youtube")).toBeNull();
+});
+it("feed details, live filtering, sort and playback URLs", async () => {
+  const c = config();
+  const auth = {
+    getAccessToken: async () => "x",
+    isConnected: async () => true,
+  } as GoogleAuth;
+  const fetcher = vi.fn(async (input: unknown) => {
+    const u = new URL(String(input));
+    const p = u.pathname.split("/").pop();
+    if (p === "subscriptions")
+      return json({
+        items: [
+          { snippet: { title: "B", resourceId: { channelId: "UCbbb" } } },
+          { snippet: { title: "A", resourceId: { channelId: "UCaaa" } } },
+        ],
+      });
+    if (p === "playlistItems")
+      return json({
+        items: [
+          {
+            contentDetails: {
+              videoId: u.searchParams.get("playlistId") === "UUaaa" ? "a" : "b",
+            },
+          },
+          { contentDetails: { videoId: "live" } },
+        ],
+      });
+    return json({
+      items: (u.searchParams.get("id") ?? "")
+        .split(",")
+        .map((id) => ({
+          id,
+          snippet: {
+            title: id,
+            publishedAt: id === "a" ? "2026-01-01" : "2026-02-01",
+            liveBroadcastContent: id === "live" ? "live" : "none",
+          },
+          contentDetails: { duration: "PT3M32S" },
+        })),
+    });
+  });
+  const p = new YouTubeProvider(c, auth, new YouTubeApi(auth, fetcher), {
+    info: async () => info,
+    invalidate: () => {},
+  } as any);
+  const feed = await p.feed();
+  expect(feed.items.map((x) => x.id)).toEqual(["b", "a"]);
+  expect(feed.items[0].duration).toBe(212);
+  expect(feed.nextPageToken).toBeUndefined();
+  expect(parseIsoDuration("PT1H2M3S")).toBe(3723);
+  const playback = await p.resolve(info.id);
+  expect(playback.videoUrl).toBe(
+    "/api/p/youtube/media/abc123def45/video?q=720",
+  );
+  expect(playback.videoCodec).toBe("avc1.4d401f");
+  expect((await p.upstream(info.id, "video")).headers).toEqual({
+    "User-Agent": "UA-x",
+  });
+});
+it("OAuth routes require session and signed matching state", async () => {
+  const c = config({ GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" });
+  const auth = new GoogleAuth(
+    c.google!,
+    new TokenStore(c.dataDir, c.secret),
+    async () =>
+      json({ access_token: "a", refresh_token: "r", expires_in: 3600 }),
+  );
+  const app = await buildApp(c, { auth });
+  try {
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { pin: "2468" },
+    });
+    const cookies = { td_session: login.cookies[0].value };
+    const start = await app.inject({
+      url: "/api/youtube/oauth/start",
+      cookies,
+    });
+    expect(start.statusCode).toBe(302);
+    const state = new URL(start.headers.location!).searchParams.get("state");
+    const both = { ...cookies, td_oauth_state: start.cookies[0].value };
+    expect(
+      (
+        await app.inject({
+          url: `/api/youtube/oauth/callback?code=c&state=${state}`,
+          cookies: both,
+        })
+      ).headers.location,
+    ).toBe("/#/settings?yt=connected");
+    expect(
+      (
+        await app.inject({
+          url: "/api/youtube/oauth/callback?code=c&state=bad",
+          cookies: both,
+        })
+      ).headers.location,
+    ).toBe("/#/settings?yt=error");
+  } finally {
+    await app.close();
+  }
+});
+
+it('refreshes access tokens inside the 60-second window', async () => {
+ const c=config(); const store=new TokenStore(c.dataDir,c.secret);
+ const fetcher=vi.fn(async()=>json({access_token:'a',refresh_token:'r',expires_in:3600}));
+ const auth=new GoogleAuth(google,store,fetcher);
+ vi.useFakeTimers(); try {
+ await auth.exchangeCode('code'); vi.advanceTimersByTime(3539000);
+ await auth.getAccessToken(); expect(fetcher).toHaveBeenCalledTimes(1);
+ vi.advanceTimersByTime(2000); await auth.getAccessToken(); expect(fetcher).toHaveBeenCalledTimes(2);
+ const body=String((fetcher.mock.calls as any)[1][1].body);
+ expect(body).toContain('grant_type=refresh_token');
+ } finally {vi.useRealTimers();}
+});
+it('pages a 35-item feed and caches its assembly', async () => {
+ const c=config(); const auth={isConnected:async()=>true} as GoogleAuth;
+ const api={subscriptionsAll:vi.fn(async()=>Array.from({length:7},(_,i)=>({id:`UC${i}`,title:String(i)}))),uploads:async(id:string)=>({items:Array.from({length:5},(_,i)=>({contentDetails:{videoId:`${id}-${i}`}}))}),videos:async(ids:string[])=>ids.map(id=>({id,title:id,publishedAt:'2026-01-01T00:00:00Z',live:false}))} as unknown as YouTubeApi;
+ const p=new YouTubeProvider(c,auth,api,{} as any);
+ const first=await p.feed();expect(first.items).toHaveLength(30);expect(first.nextPageToken).toBe('30');
+ const second=await p.feed('30');expect(second.items).toHaveLength(5);expect(second.nextPageToken).toBeUndefined();expect(api.subscriptionsAll).toHaveBeenCalledTimes(1);
+ await expect(p.feed('-1')).rejects.toMatchObject({code:'bad_request'});
+});
+it('Data API retries a 401 once with a forced token refresh', async()=>{
+ const auth={getAccessToken:vi.fn(async(force:boolean)=>force?'new':'old')} as unknown as GoogleAuth;
+ const fetcher=vi.fn().mockResolvedValueOnce(json({error:{message:'expired'}},401)).mockResolvedValueOnce(json({items:[]}));
+ const api=new YouTubeApi(auth,fetcher);expect(await api.subscriptionsAll()).toEqual([]);expect(auth.getAccessToken).toHaveBeenNthCalledWith(2,true);
+});

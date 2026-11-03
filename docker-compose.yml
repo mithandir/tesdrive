@@ -1,0 +1,23 @@
+services:
+  tes-drive:
+    build: .
+    image: tes-drive:latest
+    container_name: tes-drive
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+      # - ./cookies.txt:/data/cookies.txt:ro   # optional, set YTDLP_COOKIES=/data/cookies.txt
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+      - traefik.http.routers.tes-drive.rule=Host(`${TES_DRIVE_HOST}`)
+      - traefik.http.routers.tes-drive.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.tes-drive.tls=true
+      - traefik.http.routers.tes-drive.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.tes-drive.loadbalancer.server.port=8080
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}

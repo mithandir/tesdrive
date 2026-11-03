@@ -1,0 +1,30 @@
+{
+  "name": "tes-drive-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cycjimmy/jsmpeg-player": "^6.1.2",
+    "@fastify/cookie": "^11.0.0",
+    "@fastify/rate-limit": "^10.2.0",
+    "@fastify/static": "^10.1.8",
+    "@fastify/websocket": "^11.0.0",
+    "fastify": "^5.2.0",
+    "mediabunny": "^1.65.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.1.0"
+  }
+}
