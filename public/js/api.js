@@ -9,7 +9,7 @@ export class ApiError extends Error {
 
 let unauthorizedHandler = () => {};
 
-async function request(method, path, { query, body } = {}) {
+async function request(method, path, { query, body, keepalive = false } = {}) {
   let url = path;
   if (query) {
     const qs = new URLSearchParams();
@@ -17,7 +17,7 @@ async function request(method, path, { query, body } = {}) {
     const s = qs.toString();
     if (s) url += `?${s}`;
   }
-  const init = { method, credentials: 'same-origin', headers: {} };
+  const init = { method, credentials: 'same-origin', headers: {}, keepalive };
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
@@ -54,7 +54,7 @@ export const api = {
   channel: (p, id, pageToken) => request('GET', `/api/p/${enc(p)}/channel/${enc(id)}`, { query: { pageToken } }),
   search: (p, q, pageToken) => request('GET', `/api/p/${enc(p)}/search`, { query: { q, pageToken } }),
   resolve: (p, id, q, audio) => request('GET', `/api/p/${enc(p)}/resolve/${enc(id)}`, { query: { q, audio } }),
-  progress: (p, body) => request('POST', `/api/p/${enc(p)}/progress`, { body }),
+  progress: (p, body) => request('POST', `/api/p/${enc(p)}/progress`, { body, keepalive: body.event === 'stop' }),
   disconnectYouTube: () => request('POST', '/api/youtube/disconnect'),
   jellyfinLogin: (body) => request('POST', '/api/jellyfin/login', { body }),
   disconnectJellyfin: () => request('POST', '/api/jellyfin/disconnect'),

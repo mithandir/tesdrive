@@ -283,3 +283,17 @@ test('settings: jellyfin login form shows errors and connects', async ({ page })
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
   await expect(page.getByLabel('Server URL')).toHaveCount(0);
 });
+
+test('closing the watch tab reports stop at its current position', async ({ page, context }) => {
+  await login(page);
+  await useEngine(page, 'webcodecs');
+  const before = (await (await page.request.get('/api/p/fixture/debug/progress')).json()).length;
+  await page.goto('/#/watch/fixture/multi');
+  await page.getByRole('button', { name: /play/i }).first().click();
+  await expect.poll(() => mediaTime(page), { timeout: 20000 }).toBeGreaterThanOrEqual(1);
+  await page.close();
+  await expect.poll(async () => {
+    const events = await (await context.request.get('http://localhost:8099/api/p/fixture/debug/progress')).json();
+    return events.slice(before).some((e) => e.id === 'multi' && e.event === 'stop' && e.position > 0);
+  }).toBe(true);
+});

@@ -181,6 +181,8 @@ export async function render(root, route, ctx) {
 
   const onVisibility = () => { if (document.hidden) saveNow(); };
   document.addEventListener('visibilitychange', onVisibility);
+  const onPageHide = () => { saveNow(); stopProgress(); };
+  window.addEventListener('pagehide', onPageHide);
 
   return () => {
     saveNow();
@@ -188,6 +190,7 @@ export async function render(root, route, ctx) {
     stopProgress();
     releaseWakeLock();
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', onPageHide);
     controls.dispose();
     subtitles.dispose();
     player.destroy();
