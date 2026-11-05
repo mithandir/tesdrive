@@ -63,6 +63,11 @@ export async function buildApp(
     auth,
     new YouTubeApi(auth),
     new YtDlp(config.ytdlpBin, config.ytdlpCookies),
+    (e) =>
+      app.log.warn(
+        { reason: e instanceof Error ? e.message : String(e) },
+        "YouTube channel skipped in feed",
+      ),
   );
   registry.add(youtube);
   const jellyfin = new JellyfinProvider(new TokenStore(config.dataDir, config.secret), fetch, () => app.log.warn('Jellyfin home section unavailable'));

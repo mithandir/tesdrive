@@ -48,7 +48,13 @@ export class YouTubeApi {
         throw new AppError("upstream_error", "YouTube API unavailable");
       }
       if (r.status === 401 && attempt === 0) continue;
-      const data = (await r.json()) as any;
+      const data = (await r.json().catch(() => ({}))) as any;
+      if (
+        r.status === 404 &&
+        data.error?.errors?.[0]?.reason === "playlistNotFound"
+      )
+        // Channels without public uploads have no uploads playlist
+        return { items: [] };
       if (!r.ok)
         throw new AppError(
           "upstream_error",

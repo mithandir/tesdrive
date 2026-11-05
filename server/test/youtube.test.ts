@@ -6,6 +6,7 @@ import { TokenStore } from "../src/store.js";
 import { config } from "./helpers.js";
 import { buildApp } from "../src/index.js";
 import info from "./fixtures/ytdlp-video.json";
+import { AppError } from "../src/errors.js";
 const google = {
   clientId: "id",
   clientSecret: "secret",
@@ -173,4 +174,22 @@ it('Data API retries a 401 once with a forced token refresh', async()=>{
  const auth={getAccessToken:vi.fn(async(force:boolean)=>force?'new':'old')} as unknown as GoogleAuth;
  const fetcher=vi.fn().mockResolvedValueOnce(json({error:{message:'expired'}},401)).mockResolvedValueOnce(json({items:[]}));
  const api=new YouTubeApi(auth,fetcher);expect(await api.subscriptionsAll()).toEqual([]);expect(auth.getAccessToken).toHaveBeenNthCalledWith(2,true);
+});
+it('feed survives channels without an uploads playlist and other per-channel failures', async () => {
+ const c=config(); const auth={isConnected:async()=>true,getAccessToken:async()=>'t'} as unknown as GoogleAuth;
+ const fetcher=vi.fn(async(u:URL)=>{
+  const p=u.pathname.split('/').pop(), pl=u.searchParams.get('playlistId');
+  if(p==='subscriptions')return json({items:['UCok','UCempty','UCbroken'].map(id=>({snippet:{title:id,resourceId:{channelId:id}}}))});
+  if(p==='playlistItems'&&pl==='UUempty')return json({error:{code:404,message:'The playlist identified with the request\'s <code>playlistId</code> parameter cannot be found.',errors:[{reason:'playlistNotFound'}]}},404);
+  if(p==='playlistItems'&&pl==='UUbroken')return json({error:{message:'Backend Error'}},500);
+  if(p==='playlistItems')return json({items:[{contentDetails:{videoId:'v1'}}]});
+  return json({items:[{id:'v1',snippet:{title:'V',publishedAt:'2026-01-01T00:00:00Z',liveBroadcastContent:'none'},contentDetails:{duration:'PT1M'}}]});
+ });
+ const warn=vi.fn();
+ const p=new YouTubeProvider(c,auth,new YouTubeApi(auth,fetcher as any),{} as any,warn);
+ expect((await p.feed()).items.map(x=>x.id)).toEqual(['v1']);
+ expect(warn).toHaveBeenCalledTimes(1);
+ expect((await p.channel('UCempty')).items).toEqual([]);
+ const allBroken=new YouTubeProvider(c,auth,{subscriptionsAll:async()=>[{id:'UCx',title:'x'}],uploads:async()=>{throw new AppError('upstream_error','Backend Error');}} as any,{} as any);
+ await expect(allBroken.feed()).rejects.toMatchObject({code:'upstream_error'});
 });

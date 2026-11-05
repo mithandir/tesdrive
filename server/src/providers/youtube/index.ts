@@ -51,6 +51,7 @@ export class YouTubeProvider implements Provider {
     private auth: GoogleAuth,
     private api: YouTubeApi,
     private ytdlp: YtDlp,
+    private warn: (e: unknown) => void = () => {},
   ) {}
   async status() {
     return {
@@ -72,12 +73,24 @@ export class YouTubeProvider implements Provider {
     offset(token);
     if (!this.feedCache || Date.now() - this.feedCache.at >= 600000) {
       const subs = await this.api.subscriptionsAll();
+      // One failing channel must not take down the whole feed
+      let failure: unknown;
       const groups = await mapLimit(subs, 8, async (ch) => {
-        const uploads = await this.api.uploads(ch.id, 5);
-        return this.api.videos(
-          (uploads.items ?? []).map((v: any) => v.contentDetails.videoId),
-        );
+        try {
+          const uploads = await this.api.uploads(ch.id, 5);
+          return await this.api.videos(
+            (uploads.items ?? [])
+              .map((v: any) => v.contentDetails?.videoId)
+              .filter(Boolean),
+          );
+        } catch (e) {
+          if (e instanceof AppError && e.code === "not_connected") throw e;
+          failure = e;
+          this.warn(e);
+          return [];
+        }
       });
+      if (failure && groups.every((g) => !g.length)) throw failure;
       const unique = new Map(
         groups
           .flat()
