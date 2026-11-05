@@ -41,12 +41,15 @@ async function mapLimit<T, R>(
   );
   return result;
 }
+// Channel avatars are served same-origin so browsers or DNS blockers that refuse Google's image hosts still show them
+const AVATAR_HOSTS = ["yt3.ggpht.com", "yt3.googleusercontent.com"];
 // Shorts are at most 3 minutes long; only those candidates need the URL check
 const SHORT_MAX_SECONDS = 180;
 export class YouTubeProvider implements Provider {
   id = "youtube";
   name = "YouTube";
   private feedCache?: { at: number; items: MediaItem[] };
+  private avatars = new Map<string, string>();
   private searches = new Map<string, { at: number; page: Page<MediaItem> }>();
   constructor(
     private config: Config,
@@ -120,7 +123,23 @@ export class YouTubeProvider implements Provider {
   }
   async subscriptions(token?: string) {
     await this.connected();
-    return page(await this.api.subscriptionsAll(), token, 50);
+    const subs = (await this.api.subscriptionsAll()).map((ch) => {
+      if (!ch.thumbnail) return ch;
+      this.avatars.set(ch.id, ch.thumbnail);
+      return { ...ch, thumbnail: `/api/p/youtube/image/${ch.id}?w=240` };
+    });
+    return page(subs, token, 50);
+  }
+  async image(id: string, _type: string, width: number) {
+    if (!/^UC[\w-]{22}$/.test(id))
+      throw new AppError("bad_request", "Invalid channel id");
+    await this.connected();
+    let url = this.avatars.get(id) ?? (await this.api.channelThumbnail(id));
+    if (!url || !URL.canParse(url) || !AVATAR_HOSTS.includes(new URL(url).hostname))
+      throw new AppError("not_found", "Channel image unavailable");
+    this.avatars.set(id, url);
+    url = url.replace(/=s\d+/, `=s${width}`);
+    return { url, headers: {} };
   }
   async channel(id: string, token?: string) {
     await this.connected();

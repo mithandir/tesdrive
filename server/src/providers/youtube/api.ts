@@ -86,6 +86,11 @@ export class YouTubeApi {
   }
   // UULF is the channel's long-form uploads (no Shorts, no live); UU is every upload.
   // Channels without such uploads have no playlist at all.
+  async channelThumbnail(channelId: string): Promise<string | undefined> {
+    const data = await this.get("channels", { id: channelId, part: "snippet" });
+    const t = data.items?.[0]?.snippet?.thumbnails;
+    return t?.medium?.url ?? t?.default?.url;
+  }
   async uploads(channelId: string, maxResults: number, pageToken?: string) {
     for (const prefix of ["UULF", "UU"])
       try {

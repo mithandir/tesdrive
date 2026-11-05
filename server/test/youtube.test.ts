@@ -216,3 +216,20 @@ it('filters Shorts from feed, channel and search', async () => {
  expect((await p.channel('UConlyuu')).items.map(x=>x.id)).toEqual(['brief']);
  expect((await p.search('q')).items.map(x=>x.id)).toEqual(['long-s']);
 });
+it('serves channel avatars through the image route', async () => {
+ const c=config(); const auth={isConnected:async()=>true,getAccessToken:async()=>'t'} as unknown as GoogleAuth;
+ const id='UC'+'a'.repeat(22), other='UC'+'b'.repeat(22), evil='UC'+'c'.repeat(22);
+ const fetcher=vi.fn(async(input:unknown)=>{
+  const u=new URL(String(input)),p=u.pathname.split('/').pop();
+  if(p==='subscriptions')return json({items:[{snippet:{title:'A',resourceId:{channelId:id},thumbnails:{default:{url:'https://yt3.ggpht.com/ytc/abc=s88-c-k-c0x00ffffff-no-rj'}}}}]});
+  if(p==='channels')return json({items:u.searchParams.get('id')===other?[{snippet:{thumbnails:{medium:{url:'https://yt3.googleusercontent.com/xyz=s240-c-k-no-rj'}}}}]:[{snippet:{thumbnails:{default:{url:'https://evil.example/x.jpg'}}}}]});
+  return json({items:[]});
+ });
+ const p=new YouTubeProvider(c,auth,new YouTubeApi(auth,fetcher as any),{} as any);
+ expect((await p.subscriptions()).items[0].thumbnail).toBe(`/api/p/youtube/image/${id}?w=240`);
+ expect((await p.image(id,'Primary',240)).url).toBe('https://yt3.ggpht.com/ytc/abc=s240-c-k-c0x00ffffff-no-rj');
+ expect(fetcher.mock.calls.filter(([u])=>String(u).includes('/channels'))).toHaveLength(0);
+ expect((await p.image(other,'Primary',240)).url).toBe('https://yt3.googleusercontent.com/xyz=s240-c-k-no-rj');
+ await expect(p.image(evil,'Primary',240)).rejects.toMatchObject({code:'not_found'});
+ await expect(p.image('../x','Primary',240)).rejects.toMatchObject({code:'bad_request'});
+});
