@@ -36,8 +36,10 @@ export async function buildApp(
   await app.register(rateLimit, { global: false });
   await app.register(websocket);
   app.setErrorHandler((e, req, reply) => {
-    if (e instanceof AppError)
+    if (e instanceof AppError) {
+      if (e.status >= 500) req.log.warn({ code: e.code, reason: e.message }, "Request failed");
       return reply.code(e.status).send({ error: e.message, code: e.code });
+    }
     const err = e as { statusCode?: number; validation?: unknown };
     if (err.statusCode === 429)
       return reply.code(429).send({ error: "Too many attempts", code: "busy" });
