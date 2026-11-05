@@ -53,8 +53,7 @@ export class YouTubeApi {
         r.status === 404 &&
         data.error?.errors?.[0]?.reason === "playlistNotFound"
       )
-        // Channels without public uploads have no uploads playlist
-        return { items: [] };
+        throw new AppError("not_found", "Playlist not found");
       if (!r.ok)
         throw new AppError(
           "upstream_error",
@@ -85,13 +84,46 @@ export class YouTubeApi {
     } while (pageToken);
     return result.sort((a, b) => a.title.localeCompare(b.title));
   }
+  // UULF is the channel's long-form uploads (no Shorts, no live); UU is every upload.
+  // Channels without such uploads have no playlist at all.
   async uploads(channelId: string, maxResults: number, pageToken?: string) {
-    return this.get("playlistItems", {
-      playlistId: "UU" + channelId.slice(2),
-      part: "contentDetails,snippet",
-      maxResults,
-      pageToken,
-    });
+    for (const prefix of ["UULF", "UU"])
+      try {
+        return await this.get("playlistItems", {
+          playlistId: prefix + channelId.slice(2),
+          part: "contentDetails,snippet",
+          maxResults,
+          pageToken,
+        });
+      } catch (e) {
+        if (!(e instanceof AppError && e.code === "not_found")) throw e;
+      }
+    return { items: [] };
+  }
+  private shorts = new Map<string, boolean>();
+  // youtube.com/shorts/<id> answers 200 for a Short and redirects to /watch otherwise
+  async isShort(id: string): Promise<boolean> {
+    const hit = this.shorts.get(id);
+    if (hit !== undefined) return hit;
+    let short: boolean;
+    try {
+      const r = await this.fetchImpl(
+        `https://www.youtube.com/shorts/${encodeURIComponent(id)}`,
+        {
+          method: "HEAD",
+          redirect: "manual",
+          headers: { "User-Agent": "Mozilla/5.0", Cookie: "SOCS=CAI" },
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+      short = r.status === 200;
+    } catch {
+      return false;
+    }
+    if (this.shorts.size >= 5000)
+      this.shorts.delete(this.shorts.keys().next().value!);
+    this.shorts.set(id, short);
+    return short;
   }
   async videos(ids: string[]): Promise<MediaItem[]> {
     const result: MediaItem[] = [];

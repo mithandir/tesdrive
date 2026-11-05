@@ -41,6 +41,8 @@ async function mapLimit<T, R>(
   );
   return result;
 }
+// Shorts are at most 3 minutes long; only those candidates need the URL check
+const SHORT_MAX_SECONDS = 180;
 export class YouTubeProvider implements Provider {
   id = "youtube";
   name = "YouTube";
@@ -64,6 +66,14 @@ export class YouTubeProvider implements Provider {
         : {}),
     };
   }
+  private async withoutShorts(items: MediaItem[]) {
+    const short = await mapLimit(items, 8, (v) =>
+      (v.duration ?? 0) > 0 && (v.duration ?? 0) <= SHORT_MAX_SECONDS
+        ? this.api.isShort(v.id)
+        : Promise.resolve(false),
+    );
+    return items.filter((_, i) => !short[i]);
+  }
   private async connected() {
     if (!(await this.auth.isConnected()))
       throw new AppError("not_connected", "Connect YouTube");
@@ -78,10 +88,12 @@ export class YouTubeProvider implements Provider {
       const groups = await mapLimit(subs, 8, async (ch) => {
         try {
           const uploads = await this.api.uploads(ch.id, 5);
-          return await this.api.videos(
-            (uploads.items ?? [])
-              .map((v: any) => v.contentDetails?.videoId)
-              .filter(Boolean),
+          return await this.withoutShorts(
+            await this.api.videos(
+              (uploads.items ?? [])
+                .map((v: any) => v.contentDetails?.videoId)
+                .filter(Boolean),
+            ),
           );
         } catch (e) {
           if (e instanceof AppError && e.code === "not_connected") throw e;
@@ -114,8 +126,10 @@ export class YouTubeProvider implements Provider {
     await this.connected();
     const data = await this.api.uploads(id, 30, token);
     return {
-      items: await this.api.videos(
-        (data.items ?? []).map((v: any) => v.contentDetails.videoId),
+      items: await this.withoutShorts(
+        await this.api.videos(
+          (data.items ?? []).map((v: any) => v.contentDetails.videoId),
+        ),
       ),
       nextPageToken: data.nextPageToken,
     };
@@ -127,8 +141,10 @@ export class YouTubeProvider implements Provider {
     if (hit && Date.now() - hit.at < 600000) return hit.page;
     const data = await this.api.search(q, token);
     const result = {
-      items: await this.api.videos(
-        (data.items ?? []).map((v: any) => v.id.videoId),
+      items: await this.withoutShorts(
+        await this.api.videos(
+          (data.items ?? []).map((v: any) => v.id.videoId),
+        ),
       ),
       nextPageToken: data.nextPageToken,
     };

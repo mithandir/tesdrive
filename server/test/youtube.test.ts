@@ -68,7 +68,7 @@ it("feed details, live filtering, sort and playback URLs", async () => {
         items: [
           {
             contentDetails: {
-              videoId: u.searchParams.get("playlistId") === "UUaaa" ? "a" : "b",
+              videoId: u.searchParams.get("playlistId") === "UULFaaa" ? "a" : "b",
             },
           },
           { contentDetails: { videoId: "live" } },
@@ -180,8 +180,8 @@ it('feed survives channels without an uploads playlist and other per-channel fai
  const fetcher=vi.fn(async(u:URL)=>{
   const p=u.pathname.split('/').pop(), pl=u.searchParams.get('playlistId');
   if(p==='subscriptions')return json({items:['UCok','UCempty','UCbroken'].map(id=>({snippet:{title:id,resourceId:{channelId:id}}}))});
-  if(p==='playlistItems'&&pl==='UUempty')return json({error:{code:404,message:'The playlist identified with the request\'s <code>playlistId</code> parameter cannot be found.',errors:[{reason:'playlistNotFound'}]}},404);
-  if(p==='playlistItems'&&pl==='UUbroken')return json({error:{message:'Backend Error'}},500);
+  if(p==='playlistItems'&&pl?.endsWith('empty'))return json({error:{code:404,message:'The playlist identified with the request\'s <code>playlistId</code> parameter cannot be found.',errors:[{reason:'playlistNotFound'}]}},404);
+  if(p==='playlistItems'&&pl?.endsWith('broken'))return json({error:{message:'Backend Error'}},500);
   if(p==='playlistItems')return json({items:[{contentDetails:{videoId:'v1'}}]});
   return json({items:[{id:'v1',snippet:{title:'V',publishedAt:'2026-01-01T00:00:00Z',liveBroadcastContent:'none'},contentDetails:{duration:'PT1M'}}]});
  });
@@ -192,4 +192,27 @@ it('feed survives channels without an uploads playlist and other per-channel fai
  expect((await p.channel('UCempty')).items).toEqual([]);
  const allBroken=new YouTubeProvider(c,auth,{subscriptionsAll:async()=>[{id:'UCx',title:'x'}],uploads:async()=>{throw new AppError('upstream_error','Backend Error');}} as any,{} as any);
  await expect(allBroken.feed()).rejects.toMatchObject({code:'upstream_error'});
+});
+
+it('filters Shorts from feed, channel and search', async () => {
+ const c=config(); const auth={isConnected:async()=>true,getAccessToken:async()=>'t'} as unknown as GoogleAuth;
+ const seen:string[]=[];
+ const fetcher=vi.fn(async(input:unknown,init?:RequestInit)=>{
+  const u=new URL(String(input)),p=u.pathname.split('/').pop()!,pl=u.searchParams.get('playlistId');seen.push(u.pathname+(pl?'?'+pl:''));
+  if(u.pathname.startsWith('/shorts/')){
+   expect(init).toMatchObject({method:'HEAD',redirect:'manual'});
+   return new Response(null,{status:p.startsWith('short')?200:303});
+  }
+  if(p==='subscriptions')return json({items:['UClong','UConlyuu'].map(id=>({snippet:{title:id,resourceId:{channelId:id}}}))});
+  if(p==='playlistItems'&&pl==='UULFonlyuu')return json({error:{errors:[{reason:'playlistNotFound'}]}},404);
+  if(p==='playlistItems')return json({items:(pl==='UULFlong'?['long']:['short-uu','brief']).map(videoId=>({contentDetails:{videoId}}))});
+  if(p==='search')return json({items:['short-s','long-s'].map(videoId=>({id:{videoId}}))});
+  return json({items:(u.searchParams.get('id')??'').split(',').map(id=>({id,snippet:{title:id,publishedAt:'2026-01-01T00:00:00Z',liveBroadcastContent:'none'},contentDetails:{duration:id.startsWith('long')?'PT12M':'PT45S'}}))});
+ });
+ const p=new YouTubeProvider(c,auth,new YouTubeApi(auth,fetcher as any),{} as any);
+ expect((await p.feed()).items.map(x=>x.id).sort()).toEqual(['brief','long']);
+ expect(seen).toContain('/youtube/v3/playlistItems?UUonlyuu');
+ expect(seen.filter(s=>s.startsWith('/shorts/long'))).toEqual([]); // long videos are never checked
+ expect((await p.channel('UConlyuu')).items.map(x=>x.id)).toEqual(['brief']);
+ expect((await p.search('q')).items.map(x=>x.id)).toEqual(['long-s']);
 });
