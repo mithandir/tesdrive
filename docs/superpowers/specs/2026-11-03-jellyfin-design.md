@@ -101,14 +101,19 @@ Common query fields: `fields=PrimaryImageAspectRatio,UserData,RunTimeTicks,Produ
 
 - `feed()`: parallel `GET /UserItems/Resume?userId&limit=12&mediaTypes=Video`,
   `GET /Shows/NextUp?userId&limit=12`, `GET /Items/Latest?userId&limit=24&includeItemTypes=Movie,Episode,Video`
-  (Latest returns a bare array; others `{Items}`). Concatenate in that order, dedupe by Id.
+  (Latest returns a bare array; others `{Items}`). Concatenate, sort newest-first (see below), dedupe by Id.
   No paging. A failing sub-request is skipped (logged) unless all fail.
 - `subscriptions()`: `GET /UserViews?userId` → Channels for `CollectionType` ∈
   {movies, tvshows, homevideos, musicvideos, boxsets, mixed, undefined/null}; thumbnail = image route Primary.
-- `channel(id, pageToken)`: `GET /Items?userId&parentId=id&sortBy=ParentIndexNumber,IndexNumber,SortName&sortOrder=Ascending&startIndex=<offset>&limit=60&fields=…`
+- `channel(id, pageToken)`: `GET /Items?userId&parentId=id&sortBy=DateLastContentAdded,DateCreated,SortName&sortOrder=Descending&startIndex=<offset>&limit=60&fields=…`
   plus (first page only) `GET /Items/{id}?userId` for `Page.title`. `nextPageToken` = next offset
   when `startIndex+items < TotalRecordCount`.
 - `search(q, pageToken)`: `GET /Items?userId&searchTerm=q&recursive=true&includeItemTypes=Movie,Series,Episode,Video,MusicVideo&limit=40&startIndex=…`.
+- **Newest first, every view:** each result list (feed, libraries, every channel page, every search page) is sorted
+  by added date, descending: `DateLastMediaAdded` when valid, else for folders (`IsFolder`) the `DateCreated` of
+  their newest video (`GET /Items?parentId=<folder>&recursive=true&includeItemTypes=Movie,Episode,Video,MusicVideo&sortBy=DateCreated&sortOrder=Descending&limit=1`),
+  else `DateCreated`. Jellyfin reports `0001-01-01` for untracked folders (libraries, seasons) and ignores `sortBy`
+  with `searchTerm`, so the local sort is authoritative; ordering is per page (search pages stay relevance-paged).
 
 ### Mapping (`mapping.ts`, pure, unit-tested)
 

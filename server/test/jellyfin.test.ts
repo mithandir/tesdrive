@@ -92,3 +92,40 @@ it('skips failing feed sections, fails closed on lost auth, caches items and use
  mode='unauthorized';await expect(p.feed()).rejects.toMatchObject({code:'not_connected'});
  expect(await store.get('jellyfin')).toBeNull();
 });
+it('sorts every view by newest added content first',async()=>{
+ const seen:URL[]=[];
+ const none='0001-01-01T00:00:00.0000000Z';
+ const v=(Id:string,DateCreated:string,DateLastMediaAdded?:string)=>({Id,Name:Id,Type:DateLastMediaAdded?'Series':'Movie',MediaType:DateLastMediaAdded?undefined:'Video',IsFolder:!!DateLastMediaAdded,DateCreated,DateLastMediaAdded});
+ const folder=(Id:string,Type:string)=>({Id,Name:Id,Type,IsFolder:true,DateCreated:'2030-01-01T00:00:00Z',DateLastMediaAdded:none});
+ // newest video inside each untracked folder (libraries a/b, seasons s1/s2)
+ const latest:Record<string,string>={a:'2024-01-01T00:00:00Z',b:'2026-01-01T00:00:00Z',s1:'2023-01-01T00:00:00Z',s2:'2025-06-01T00:00:00Z'};
+ const server=createServer((req,res)=>{
+  const u=new URL(req.url!,'http://x'),q=u.searchParams;seen.push(u);
+  res.setHeader('Content-Type','application/json');
+  const data=u.pathname==='/Users/AuthenticateByName'?{User:{Id:'u',Name:'Alice'},AccessToken:'T'}:
+   u.pathname==='/System/Info/Public'?{ServerName:'Home'}:
+   u.pathname==='/UserItems/Resume'?{Items:[v('old','2024-01-01T00:00:00Z')]}:
+   u.pathname==='/Shows/NextUp'?{Items:[v('mid','2025-01-01T00:00:00Z')]}:
+   u.pathname==='/Items/Latest'?[v('series','2020-01-01T00:00:00Z','2026-01-01T00:00:00Z')]:
+   u.pathname==='/UserViews'?{Items:[{...folder('a','CollectionFolder'),CollectionType:'movies'},{...folder('b','CollectionFolder'),CollectionType:'tvshows'}]}:
+   u.pathname==='/Items'&&q.get('limit')==='1'?{Items:latest[q.get('parentId')!]?[{Id:'x',DateCreated:latest[q.get('parentId')!]}]:[]}:
+   u.pathname==='/Items'&&q.get('parentId')==='show'?{Items:[folder('s1','Season'),folder('s2','Season')],TotalRecordCount:2}:
+   u.pathname==='/Items'&&q.get('searchTerm')?{Items:[v('ep-old','2022-01-01T00:00:00Z'),v('show','2020-01-01T00:00:00Z','2025-01-01T00:00:00Z'),v('ep-new','2026-01-01T00:00:00Z')],TotalRecordCount:3}:
+   u.pathname.startsWith('/Items/')?{Name:'Show'}:
+   {Items:[],TotalRecordCount:0};
+  res.end(JSON.stringify(data));
+ });
+ await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+ const url='http://127.0.0.1:'+(server.address() as any).port;
+ const c=config(),p=new JellyfinProvider(new TokenStore(c.dataDir,c.secret));
+ try{
+  await p.login(url,'Alice','x');
+  expect((await p.feed()).items.map(i=>i.id)).toEqual(['series','mid','old']);
+  expect((await p.subscriptions()).items.map(i=>i.id)).toEqual(['b','a']);
+  expect((await p.channel('show')).items.map(i=>i.id)).toEqual(['s2','s1']);
+  const q=seen.find(u=>u.searchParams.get('parentId')==='show'&&u.searchParams.get('limit')==='60')!.searchParams;
+  expect([q.get('sortBy'),q.get('sortOrder')]).toEqual(['DateLastContentAdded,DateCreated,SortName','Descending']);
+  expect(q.get('fields')).toContain('DateLastMediaAdded');
+  expect((await p.search('q')).items.map(i=>i.id)).toEqual(['ep-new','show','ep-old']);
+ }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()));}
+});
