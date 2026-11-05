@@ -58,6 +58,12 @@ export interface ProviderStatus {
   error?: string;
 }
 
+export interface SkipSegment {
+  start: number;
+  end: number;
+  category: string;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -71,6 +77,8 @@ export interface Provider {
   image?(id: string, type: 'Primary' | 'Backdrop' | 'Thumb', width: number): Promise<Upstream>;
   subtitle?(id: string, index: number): Promise<Upstream>;
   reportProgress?(id: string, ev: ProgressEvent): Promise<void>;
+  // Parts of the video to skip automatically (e.g. SponsorBlock sponsor segments).
+  segments?(id: string): Promise<SkipSegment[]>;
   invalidate?(id: string): void;
   // Upstream URLs + headers for proxy/transcoder; never sent to the client.
   upstream(

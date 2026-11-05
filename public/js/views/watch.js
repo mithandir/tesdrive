@@ -3,6 +3,7 @@ import { icon } from '../components/icons.js';
 import { createPlayer } from '../player/player.js';
 import { createControls } from '../player/controls.js';
 import { SubtitleOverlay, pickDefaultSubtitle } from '../player/subtitles.js';
+import { SegmentSkipper, categoryOf } from '../player/segments.js';
 
 const SAVE_EVERY_MS = 5000;
 const PROGRESS_EVERY_MS = 10000;
@@ -104,6 +105,22 @@ export async function render(root, route, ctx) {
   }
   chooseSubtitle(pickDefaultSubtitle(info.subtitles, settings.subtitleLang), { save: false });
 
+  // Skip segments (SponsorBlock for YouTube) load alongside playback; without them the video just plays.
+  let skipper = null;
+  let disposed = false;
+  const enabled = settings.skipCategories ?? [];
+  if (enabled.length) {
+    ctx.api.segments(provider, id).then(({ segments }) => {
+      const active = segments.filter((s) => enabled.includes(s.category));
+      if (disposed || !active.length) return;
+      controls.setSegments(active, info.duration);
+      skipper = new SegmentSkipper(player, {
+        segments: active, enabled,
+        onSkip: (s) => controls.notify(`Skipped ${(categoryOf(s.category)?.label ?? s.category).toLowerCase()}`),
+      });
+    }).catch(() => {});
+  }
+
   // Fire-and-forget progress sync (providers without reportProgress ignore it server-side).
   function report(event) {
     ctx.api.progress(provider, { id, position: Math.max(0, player.currentTime), event }).catch(() => {});
@@ -185,6 +202,8 @@ export async function render(root, route, ctx) {
   window.addEventListener('pagehide', onPageHide);
 
   return () => {
+    disposed = true;
+    skipper?.dispose();
     saveNow();
     clearInterval(saveTimer);
     stopProgress();

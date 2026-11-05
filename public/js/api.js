@@ -54,6 +54,7 @@ export const api = {
   channel: (p, id, pageToken) => request('GET', `/api/p/${enc(p)}/channel/${enc(id)}`, { query: { pageToken } }),
   search: (p, q, pageToken) => request('GET', `/api/p/${enc(p)}/search`, { query: { q, pageToken } }),
   resolve: (p, id, q, audio) => request('GET', `/api/p/${enc(p)}/resolve/${enc(id)}`, { query: { q, audio } }),
+  segments: (p, id) => request('GET', `/api/p/${enc(p)}/segments/${enc(id)}`),
   progress: (p, body) => request('POST', `/api/p/${enc(p)}/progress`, { body, keepalive: body.event === 'stop' }),
   disconnectYouTube: () => request('POST', '/api/youtube/disconnect'),
   jellyfinLogin: (body) => request('POST', '/api/jellyfin/login', { body }),

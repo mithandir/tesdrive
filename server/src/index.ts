@@ -14,6 +14,7 @@ import { FixtureProvider } from "./providers/fixture/index.js";
 import { registerProviders } from "./providers/routes.js";
 import { GoogleAuth } from "./providers/youtube/oauth.js";
 import { YouTubeApi } from "./providers/youtube/api.js";
+import { SponsorBlock } from "./providers/youtube/sponsorblock.js";
 import { YtDlp } from "./providers/youtube/ytdlp.js";
 import {
   YouTubeProvider,
@@ -68,6 +69,7 @@ export async function buildApp(
         { reason: e instanceof Error ? e.message : String(e) },
         "YouTube channel skipped in feed",
       ),
+    new SponsorBlock(config.sponsorBlockUrl),
   );
   registry.add(youtube);
   const jellyfin = new JellyfinProvider(new TokenStore(config.dataDir, config.secret), fetch, () => app.log.warn('Jellyfin home section unavailable'));

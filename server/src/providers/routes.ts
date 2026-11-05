@@ -90,6 +90,10 @@ export function registerProviders(
       .resolve(req.params.id, quality(req.query.q), index(req.query.audio)),
   );
 
+  app.get<{Params:{provider:string;id:string}}>('/api/p/:provider/segments/:id', async(req)=>{
+    const p=registry.get(req.params.provider);
+    return {segments: p.segments ? await p.segments(req.params.id) : []};
+  });
   app.get<{Params:{provider:string;id:string};Querystring:{type?:string;w?:string}}>('/api/p/:provider/image/:id', async(req,reply)=>{
     const p=registry.get(req.params.provider);
     const type=req.query.type ?? 'Primary', width=index(req.query.w) ?? 640;

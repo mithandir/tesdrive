@@ -9,6 +9,7 @@ import { GoogleAuth } from "./oauth.js";
 import { YouTubeApi } from "./api.js";
 import { YtDlp } from "./ytdlp.js";
 import { selectFormats } from "./formats.js";
+import { SponsorBlock } from "./sponsorblock.js";
 function offset(s?: string) {
   if (s !== undefined && !/^\d+$/.test(s))
     throw new AppError("bad_request", "Invalid page token");
@@ -62,6 +63,7 @@ export class YouTubeProvider implements Provider {
     private api: YouTubeApi,
     private ytdlp: YtDlp,
     private warn: (e: unknown) => void = () => {},
+    private sponsorBlock = new SponsorBlock(null),
   ) {}
   async status() {
     return {
@@ -221,6 +223,10 @@ export class YouTubeProvider implements Provider {
       audioMime: "audio/mp4",
       thumbnail: info.thumbnail,
     };
+  }
+  async segments(id: string) {
+    if (!/^[\w-]{11}$/.test(id)) throw new AppError("bad_request", "Invalid video id");
+    return this.sponsorBlock.segments(id);
   }
   async upstream(id: string, kind: "video" | "audio", q?: number) {
     const s = selectFormats(await this.ytdlp.info(id), q);

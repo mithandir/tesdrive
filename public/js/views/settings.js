@@ -1,5 +1,6 @@
 import { h, clear } from '../dom.js';
 import { detectEngine } from '../player/detect.js';
+import { SEGMENT_CATEGORIES } from '../player/segments.js';
 
 const ENGINE_NAMES = { webcodecs: 'WebCodecs', mpeg1: 'MPEG1' };
 
@@ -96,6 +97,23 @@ export async function render(root, route, ctx) {
       select(settings.quality, [[360, '360p'], [480, '480p'], [720, '720p'], [1080, '1080p']],
         (v) => ctx.storage.saveSettings({ quality: Number(v) }), 'Default quality')));
 
+  const skipping = new Set(settings.skipCategories ?? []);
+  const sponsorBlock = h('section', { class: 'panel' },
+    h('h2', null, 'SponsorBlock'),
+    h('div', { class: 'setting-row' },
+      h('div', { class: 'setting-label' }, h('b', null, 'Skip automatically'),
+        h('span', null, 'Community-marked parts of YouTube videos are skipped while playing.'))),
+    h('div', { class: 'check-grid' }, SEGMENT_CATEGORIES.map((c) => h('label', { class: 'check' },
+      h('input', {
+        type: 'checkbox', checked: skipping.has(c.id),
+        onChange: (e) => {
+          if (e.target.checked) skipping.add(c.id); else skipping.delete(c.id);
+          ctx.storage.saveSettings({ skipCategories: SEGMENT_CATEGORIES.map((x) => x.id).filter((id) => skipping.has(id)) });
+        },
+      }),
+      h('i', { class: 'swatch', style: `background:${c.color}` }),
+      h('span', null, c.label)))));
+
   const tools = h('section', { class: 'panel' },
     h('h2', null, 'Device'),
     h('div', { class: 'setting-row' },
@@ -108,6 +126,6 @@ export async function render(root, route, ctx) {
         onClick: async () => { try { await ctx.api.logout(); } finally { ctx.onLoggedOut(); } },
       }, 'Log out')));
 
-  root.append(h('h1', { class: 'view-title' }, 'Settings'), ...(notice ? [notice] : []), providerPanel, playback, tools);
+  root.append(h('h1', { class: 'view-title' }, 'Settings'), ...(notice ? [notice] : []), providerPanel, playback, sponsorBlock, tools);
   return () => {};
 }

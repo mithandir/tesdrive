@@ -1,7 +1,10 @@
 const SETTINGS_KEY = 'td.settings';
 const HISTORY_KEY = 'td.history';
 const HISTORY_MAX = 100;
-const DEFAULTS = { engine: 'auto', quality: 720, volume: 1, speed: 1, provider: null, subtitleLang: null };
+const DEFAULTS = {
+  engine: 'auto', quality: 720, volume: 1, speed: 1, provider: null, subtitleLang: null,
+  skipCategories: ['sponsor', 'selfpromo', 'interaction'],
+};
 
 export function createStorage(backend = globalThis.localStorage) {
   const read = (key, fallback) => {

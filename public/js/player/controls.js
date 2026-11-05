@@ -1,6 +1,7 @@
 import { h } from '../dom.js';
 import { icon } from '../components/icons.js';
 import { formatDuration } from '../format.js';
+import { categoryOf } from './segments.js';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const HIDE_AFTER_MS = 4000;
@@ -37,7 +38,8 @@ export function createControls(root, player, { onBack, onQuality, onAudioTrack, 
   const fill = h('div', { class: 'progress-fill' });
   const thumb = h('div', { class: 'progress-thumb' });
   const tip = h('div', { class: 'progress-tip', hidden: true });
-  const track = h('div', { class: 'progress-track' }, fill, thumb);
+  const markers = h('div', { class: 'progress-segments' });
+  const track = h('div', { class: 'progress-track' }, markers, fill, thumb);
   const progress = h('div', {
     class: 'progress', role: 'slider', 'aria-label': 'Seek', tabindex: '0', 'aria-valuemin': '0',
   }, track, tip);
@@ -87,7 +89,10 @@ export function createControls(root, player, { onBack, onQuality, onAudioTrack, 
         h('button', { type: 'button', class: 'btn big', onClick: () => onSwitchEngine() }, 'Try other engine'),
         h('button', { type: 'button', class: 'btn big', onClick: onBack }, 'Back'))));
 
-  root.append(controls, spinner, errorOverlay);
+  const toast = h('div', { class: 'player-toast', role: 'status', hidden: true });
+  let toastTimer = 0;
+
+  root.append(controls, spinner, errorOverlay, toast);
 
   // --- behaviour
   function togglePlay() {
@@ -206,6 +211,19 @@ export function createControls(root, player, { onBack, onQuality, onAudioTrack, 
       subtitleField.hidden = !subs.length;
       if (player.engineName) onEngine({ detail: player.engineName });
     },
+    // Mark skip segments on the seek bar.
+    setSegments(segments, duration) {
+      markers.replaceChildren(...(duration > 0 ? segments : []).map((s) => h('i', {
+        style: `left:${(s.start / duration) * 100}%;width:${((s.end - s.start) / duration) * 100}%;background:${categoryOf(s.category)?.color ?? '#fff'}`,
+      })));
+    },
+    // Short status message over the video (e.g. "Skipped sponsor").
+    notify(text) {
+      toast.textContent = text;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
+    },
     // Reflect the active subtitle track (index or null for Off) in the CC select.
     setSubtitle(index) { subtitleSel.value = index == null ? '' : String(index); },
     setPlaying(p) {
@@ -228,6 +246,7 @@ export function createControls(root, player, { onBack, onQuality, onAudioTrack, 
     dispose() {
       clearInterval(tick);
       clearTimeout(hideTimer);
+      clearTimeout(toastTimer);
       document.removeEventListener('keydown', onKey);
       player.removeEventListener('engine', onEngine);
     },

@@ -33,6 +33,13 @@ Audio is transcoded to MP3 and supports track selection. Subtitles are text-only
 Jellyfin, and its resume position is available when reopening a video.
 Disconnect removes the encrypted credentials and attempts Jellyfin logout.
 
+## SponsorBlock
+
+YouTube videos skip community-marked segments automatically ([SponsorBlock](https://sponsor.ajay.app)) and show
+a short "Skipped …" notice; skipped parts are marked on the seek bar. Choose categories under Settings → SponsorBlock
+(default: sponsor, self-promotion, subscribe reminders). The server looks segments up with a 4-character hash prefix
+of the video ID, so SponsorBlock never learns the exact video. Seeking back into a skipped segment plays it.
+
 ## Configuration
 
 Copy `.env.example` to `.env`, set the public hostname, choose a PIN/password, and generate an independent secret with `openssl rand -hex 32`.
@@ -46,6 +53,7 @@ Copy `.env.example` to `.env`, set the public hostname, choose a PIN/password, a
 | PORT | 8080 |
 | DATA_DIR | `/data`; encrypted refresh-token store |
 | YTDLP_COOKIES | Optional path to Netscape cookies.txt |
+| SPONSORBLOCK_URL | SponsorBlock API base, default `https://sponsor.ajay.app`; set empty to disable |
 | MAX_TRANSCODES | 1 simultaneous fallback session |
 | DEV_FIXTURES | `1` enables the test-only fixture provider; disabled otherwise |
 | TES_DRIVE_HOST | Host used by the Traefik router |

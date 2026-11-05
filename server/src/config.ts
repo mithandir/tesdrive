@@ -6,6 +6,7 @@ export interface Config {
   secret: string;
   secureCookies: boolean;
   ytdlpCookies: string | null;
+  sponsorBlockUrl: string | null;
   ytdlpBin: string;
   ffmpegBin: string;
   maxTranscodes: number;
@@ -68,6 +69,11 @@ export function loadConfig(
     dataDir: env.DATA_DIR ?? "/data",
     secureCookies: publicUrl.startsWith("https://"),
     ytdlpCookies: env.YTDLP_COOKIES || null,
+    // Empty disables SponsorBlock lookups
+    sponsorBlockUrl:
+      env.SPONSORBLOCK_URL === undefined
+        ? "https://sponsor.ajay.app"
+        : env.SPONSORBLOCK_URL || null,
     ytdlpBin: env.YTDLP_BIN ?? "yt-dlp",
     ffmpegBin: env.FFMPEG_BIN ?? "ffmpeg",
     maxTranscodes: integer("MAX_TRANSCODES", 1),

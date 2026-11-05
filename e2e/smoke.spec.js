@@ -297,3 +297,28 @@ test('closing the watch tab reports stop at its current position', async ({ page
     return events.slice(before).some((e) => e.id === 'multi' && e.event === 'stop' && e.position > 0);
   }).toBe(true);
 });
+
+for (const engine of ENGINES) {
+  test(`sponsor segment is skipped automatically with ${engine}`, async ({ page }) => {
+    await login(page);
+    await useEngine(page, engine);
+    await page.goto('/#/watch/fixture/demo');
+    await page.getByRole('button', { name: /play/i }).first().click();
+    await expect(page.locator('.player-toast')).toHaveText('Skipped sponsor', { timeout: 20000 });
+    await expect.poll(() => mediaTime(page), { timeout: 10000 }).toBeGreaterThanOrEqual(4);
+    await expect(page.locator('.progress-segments i')).toHaveCount(1);
+  });
+}
+
+test('disabled skip category plays the segment', async ({ page }) => {
+  await login(page);
+  await page.goto('/#/settings');
+  const sponsor = page.getByRole('checkbox', { name: 'Sponsor' });
+  await expect(sponsor).toBeChecked();
+  await sponsor.uncheck();
+  await page.goto('/#/watch/fixture/demo');
+  await page.getByRole('button', { name: /play/i }).first().click();
+  await expect.poll(() => mediaTime(page), { timeout: 20000 }).toBeGreaterThanOrEqual(5);
+  await expect(page.locator('.player-toast')).toBeHidden();
+  await expect(page.locator('.progress-segments i')).toHaveCount(0);
+});

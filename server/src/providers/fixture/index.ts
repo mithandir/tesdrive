@@ -16,6 +16,7 @@ export class FixtureProvider implements Provider {
   name = "Fixture";
   progress: (ProgressEvent & {id:string})[] = [];
   audioMode(id:string): 'proxy'|'transcode' { return id==='multi'?'transcode':'proxy'; }
+  async segments(id:string) { return id === 'demo' ? [{start:2,end:4,category:'sponsor'}] : []; }
   async reportProgress(id:string, ev:ProgressEvent) { this.progress.push({id,...ev}); }
   async subtitle(id:string,index:number) {
     if(id!=='multi'||index!==3) throw new AppError('not_found','Unknown subtitle');
