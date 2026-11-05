@@ -29,11 +29,16 @@ export class YtDlp {
       .then(({ stdout }) => JSON.parse(stdout) as YtInfo)
       .catch((e: any) => {
         this.cache.delete(id);
+        if (e.code === "ENOENT" || e.code === "EACCES")
+          throw new AppError(
+            "upstream_error",
+            `yt-dlp not found at "${this.bin}" (install yt-dlp or set YTDLP_BIN)`,
+          );
         const line =
-          String(e.stderr ?? e.message)
+          String(e.stderr || e.message || "")
             .trim()
             .split("\n")
-            .pop() ?? "yt-dlp failed";
+            .pop() || "yt-dlp failed";
         const hint = /not a bot|sign in/i.test(line)
           ? " (configure YTDLP_COOKIES)"
           : "";

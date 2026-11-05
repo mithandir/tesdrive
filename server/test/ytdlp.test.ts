@@ -35,3 +35,17 @@ it("fake failure includes cookie hint", async () => {
     message: expect.stringContaining("YTDLP_COOKIES"),
   });
 });
+it("missing binary explains how to fix it", async () => {
+  await expect(new YtDlp("/nonexistent/yt-dlp", null).info(info.id)).rejects.toMatchObject({
+    code: "upstream_error",
+    message: expect.stringContaining("YTDLP_BIN"),
+  });
+});
+it("silent failure still has a reason", async () => {
+  const d = mkdtempSync(join(tmpdir(), "yt-"));
+  const bin = join(d, "silent");
+  writeFileSync(bin, `#!/bin/sh\nexit 1\n`, { mode: 0o755 });
+  await expect(new YtDlp(bin, null).info(info.id)).rejects.toMatchObject({
+    message: expect.stringMatching(/\S/),
+  });
+});

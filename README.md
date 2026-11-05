@@ -89,6 +89,7 @@ Open the app, enter the PIN, then connect YouTube in Settings. You can connect f
 ## Development and tests
 
 ```sh
+brew install yt-dlp deno ffmpeg   # macOS; needed for real YouTube playback
 bash scripts/make-fixtures.sh
 cd server
 npm ci
