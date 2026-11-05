@@ -233,3 +233,19 @@ it('serves channel avatars through the image route', async () => {
  await expect(p.image(evil,'Primary',240)).rejects.toMatchObject({code:'not_found'});
  await expect(p.image('../x','Primary',240)).rejects.toMatchObject({code:'bad_request'});
 });
+it('orders subscriptions by newest upload, reusing the feed data', async () => {
+ const c=config(); const auth={isConnected:async()=>true} as GoogleAuth;
+ const subs=[{id:'UCa',title:'Alpha'},{id:'UCb',title:'Beta'},{id:'UCc',title:'Gamma'},{id:'UCd',title:'Delta'}];
+ const dates:Record<string,string>={UCa:'2026-01-01T00:00:00Z',UCb:'2026-03-01T00:00:00Z',UCc:'2026-02-01T00:00:00Z'};
+ const api={
+  subscriptionsAll:vi.fn(async()=>subs),
+  uploads:vi.fn(async(id:string)=>({items:dates[id]?[{contentDetails:{videoId:id+'-v'}}]:[]})),
+  videos:async(ids:string[])=>ids.map(id=>({id,title:id,publishedAt:dates[id.slice(0,3)],duration:600,live:false})),
+ } as unknown as YouTubeApi;
+ const p=new YouTubeProvider(c,auth,api,{} as any);
+ expect((await p.subscriptions()).items.map(x=>x.title)).toEqual(['Beta','Gamma','Alpha','Delta']);
+ await p.feed();
+ expect(api.uploads).toHaveBeenCalledTimes(4); // feed reused the cached assembly
+ const failing=new YouTubeProvider(c,auth,{...api,uploads:async()=>{throw new AppError('upstream_error','quota');}} as any,{} as any);
+ expect((await failing.subscriptions()).items.map(x=>x.title)).toEqual(['Alpha','Beta','Delta','Gamma']);
+});

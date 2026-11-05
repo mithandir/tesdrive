@@ -4,7 +4,7 @@ import type { Config } from "../../config.js";
 import { sign, verify, safeEqual } from "../../crypto.js";
 import { verifySessionValue, SESSION_COOKIE } from "../../auth/session.js";
 import { AppError } from "../../errors.js";
-import type { Provider, MediaItem, Page, PlaybackInfo } from "../types.js";
+import type { Provider, MediaItem, Page, PlaybackInfo, Channel } from "../types.js";
 import { GoogleAuth } from "./oauth.js";
 import { YouTubeApi } from "./api.js";
 import { YtDlp } from "./ytdlp.js";
@@ -48,7 +48,12 @@ const SHORT_MAX_SECONDS = 180;
 export class YouTubeProvider implements Provider {
   id = "youtube";
   name = "YouTube";
-  private feedCache?: { at: number; items: MediaItem[] };
+  private feedCache?: {
+    at: number;
+    items: MediaItem[];
+    subs: Channel[];
+    newest: Map<string, string>;
+  };
   private avatars = new Map<string, string>();
   private searches = new Map<string, { at: number; page: Page<MediaItem> }>();
   constructor(
@@ -84,6 +89,10 @@ export class YouTubeProvider implements Provider {
   async feed(token?: string) {
     await this.connected();
     offset(token);
+    return page((await this.latest()).items, token, 30);
+  }
+  // Latest uploads of every subscription, cached for 10 minutes; shared by feed and subscriptions
+  private async latest() {
     if (!this.feedCache || Date.now() - this.feedCache.at >= 600000) {
       const subs = await this.api.subscriptionsAll();
       // One failing channel must not take down the whole feed
@@ -112,23 +121,44 @@ export class YouTubeProvider implements Provider {
           .filter((v) => !v.live)
           .map((v) => [v.id, v]),
       );
+      const newest = new Map<string, string>();
+      groups.forEach((g, i) => {
+        const at = g.map((v) => v.publishedAt ?? "").sort().at(-1);
+        if (at) newest.set(subs[i].id, at);
+      });
       this.feedCache = {
         at: Date.now(),
         items: [...unique.values()].sort((a, b) =>
           (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""),
         ),
+        subs,
+        newest,
       };
     }
-    return page(this.feedCache.items, token, 30);
+    return this.feedCache;
   }
   async subscriptions(token?: string) {
     await this.connected();
-    const subs = (await this.api.subscriptionsAll()).map((ch) => {
+    let subs: Channel[], newest = new Map<string, string>();
+    try {
+      ({ subs, newest } = await this.latest());
+    } catch (e) {
+      // Without upload dates the list stays usable in alphabetical order
+      if (e instanceof AppError && e.code === "not_connected") throw e;
+      subs = await this.api.subscriptionsAll();
+    }
+    // Most recent upload first; channels without regular uploads last, alphabetically
+    const sorted = [...subs].sort(
+      (a, b) =>
+        (newest.get(b.id) ?? "").localeCompare(newest.get(a.id) ?? "") ||
+        a.title.localeCompare(b.title),
+    );
+    const items = sorted.map((ch) => {
       if (!ch.thumbnail) return ch;
       this.avatars.set(ch.id, ch.thumbnail);
       return { ...ch, thumbnail: `/api/p/youtube/image/${ch.id}?w=240` };
     });
-    return page(subs, token, 50);
+    return page(items, token, 50);
   }
   async image(id: string, _type: string, width: number) {
     if (!/^UC[\w-]{22}$/.test(id))
