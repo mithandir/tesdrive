@@ -18,12 +18,39 @@ describe("selectFormats", () => {
       selectFormats({ ...(info as any), is_live: true }, 720),
     ).toThrow(/live/i);
   });
+  it.each([
+    { label: "missing", formats: undefined },
+    { label: "empty", formats: [] },
+    {
+      label: "storyboard-only",
+      formats: [{
+        format_id: "sb0",
+        ext: "mhtml",
+        acodec: "none",
+        vcodec: "none",
+        protocol: "mhtml",
+        url: "https://example.test/storyboard",
+      }],
+    },
+    {
+      label: "HLS-only",
+      formats: info.formats.filter((f) => f.protocol === "m3u8_native"),
+    },
+  ])("explains why $label metadata cannot play", ({ formats }) => {
+    expect(() => selectFormats({ ...info, formats })).toThrow(
+      expect.objectContaining({
+        code: "unsupported",
+        message: expect.stringContaining(
+          "separate H.264 video and AAC audio streams over HTTPS",
+        ),
+      }),
+    );
+  });
 });
 
-it('breaks video bitrate ties and rejects incompatible or upcoming media',()=>{
+it('breaks video bitrate ties and rejects upcoming media',()=>{
  const copy=structuredClone(info); const video=copy.formats.find(f=>f.format_id==='136')!;
  copy.formats.push({...video,format_id:'better',tbr:video.tbr+100});
  expect(selectFormats(copy as any,720).video.format_id).toBe('better');
  expect(()=>selectFormats({...info,live_status:'is_upcoming'} as any)).toThrow(/live/i);
- expect(()=>selectFormats({...info,formats:[]} as any)).toThrow(/compatible/i);
 });

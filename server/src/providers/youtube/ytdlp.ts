@@ -19,6 +19,9 @@ export class YtDlp {
       "-J",
       "--no-playlist",
       "--no-warnings",
+      // The server selects its own video and audio streams from the metadata.
+      "--format",
+      "all",
       ...(this.cookies ? ["--cookies", this.cookies] : []),
       `https://www.youtube.com/watch?v=${id}`,
     ];
@@ -39,6 +42,11 @@ export class YtDlp {
             .trim()
             .split("\n")
             .pop() || "yt-dlp failed";
+        if (/\bNo video formats found!/i.test(line))
+          throw new AppError(
+            "unsupported",
+            "YouTube did not provide any streams for this video",
+          );
         const hint = /not a bot|sign in/i.test(line)
           ? " (configure YTDLP_COOKIES)"
           : "";
